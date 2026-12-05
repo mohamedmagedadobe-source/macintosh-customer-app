@@ -321,15 +321,17 @@ var AR = {
   "Country code": "رمز الدولة",
   "Verify your account": "تحقق من حسابك",
   "Enter the 6-digit code we sent to": "أدخل الرمز المكوّن من 6 أرقام الذي أرسلناه إلى",
-  "Demo code:": "الرمز التجريبي:",
-  "Verification is simulated in this prototype — use the demo code shown.": "التحقق محاكاة في هذا النموذج — استخدم الرمز التجريبي المعروض.",
+  "The code was sent to your email and is valid for 10 minutes.": "تم إرسال الكود إلى بريدك الإلكتروني، وهو صالح لمدة 10 دقائق.",
   "Verify": "تحقق",
   "Verifying…": "جارٍ التحقق…",
-  "That code isn't right. Check it and try again.": "الرمز غير صحيح. تأكد منه وحاول مرة أخرى.",
+  "That code isn't right or has expired. Check it and try again.": "الكود غير صحيح أو منتهي. تحقق وحاول مجددًا.",
+  "Couldn't send the code — check your connection and try again.": "تعذّر إرسال الكود — تحقق من الاتصال وحاول مجددًا",
+  "Email service is currently unavailable. Please try again later.": "خدمة الإيميل غير متاحة حاليًا. حاول مرة أخرى لاحقًا.",
+  "SMS codes aren't available yet — please use email to recover your account.": "أكواد SMS غير متاحة حاليًا — استخدم البريد الإلكتروني لاستعادة حسابك بدلًا من ذلك.",
   "Resend code": "إعادة إرسال الرمز",
   "Resend code in": "إعادة الإرسال خلال",
   "seconds": "ثانية",
-  "A new demo code is ready above.": "رمز تجريبي جديد جاهز بالأعلى.",
+  "A new code was sent to your email.": "تم إرسال كود جديد إلى بريدك الإلكتروني.",
   "Verification code": "رمز التحقق",
   "Enter your email address or phone number to recover your account.": "أدخل بريدك الإلكتروني أو رقم هاتفك لاستعادة حسابك.",
   "Recover with Email": "الاستعادة بالبريد الإلكتروني",
@@ -382,8 +384,7 @@ var AR = {
   "Complete the sign-in in the Google window that opens.": "أكمل تسجيل الدخول في نافذة Google التي ستفتح.",
   "Complete the sign-in in the Apple window that opens.": "أكمل تسجيل الدخول في نافذة Apple التي ستفتح.",
   "Sign-in didn't complete. Try again, or use email & password.": "لم يكتمل تسجيل الدخول. حاول مرة أخرى، أو استخدم البريد الإلكتروني وكلمة المرور.",
-  "Email delivery isn't connected yet — sending a real code by email needs a connected email service. Until then, the demo code below works.": "إرسال الكود بالبريد الإلكتروني غير مربوط بعد — إرسال كود حقيقي بالإيميل يحتاج خدمة بريد مربوطة. حتى يتم الربط، الكود التجريبي بالأسفل يعمل.",
-  "A real code by email needs a connected email service. For now, the demo code 123456 will be used on the next screen.": "الكود الحقيقي بالإيميل يحتاج خدمة بريد مربوطة. حاليًا سيتم استخدام الكود التجريبي 123456 في الشاشة التالية.",
+
   "Your Assistant": "مساعدك",
   "Open your assistant": "فتح مساعدك",
   "Message your assistant": "راسل مساعدك",
@@ -1772,7 +1773,6 @@ function pushEvent(ticketId,stage,note){DB.events.push({id:nid(),ticketId:ticket
 "use strict";
 /* ---------------- app session ---------------- */
 var SES={signedOut:true,mode:"customer",staffAuthed:false,loginSession:1};
-var DEMO_OTP="123456";
 var COUNTRY_CODES=["+20","+966","+971","+965","+974","+212","+44","+1"];
 var EMAIL_RE=/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 function validPhone(raw){var d=raw.replace(/\D/g,"");return d.length>=7&&d.length<=15}
@@ -1781,16 +1781,44 @@ var primaryBtnCls="btn-p";
 var AUTH={screen:"welcome",socialProvider:null,
   login:{method:"email",email:"",code:"+20",phone:"",password:"",showPass:false,touched:false,busy:false,error:""},
   reg:{name:"",email:"",code:"+20",phone:"",password:"",confirm:"",showPass:false,showConfirm:false,touched:false,dupError:"",busy:false},
-  forgot:{method:"email",email:"",code:"+20",phone:"",touched:false,busy:false},
-  otp:{purpose:"register",target:"",via:"",digits:["","","","","",""],error:"",busy:false,countdown:30,resent:false},
+  forgot:{method:"email",email:"",code:"+20",phone:"",touched:false,busy:false,error:""},
+  otp:{purpose:"register",target:"",via:"",token:"",digits:["","","","","",""],error:"",busy:false,countdown:30,resent:false},
+  pendingReg:null,
   reset:{password:"",confirm:"",showPass:false,showConfirm:false,touched:false,busy:false},
   social:{phase:"config",clientInput:"",redirectInput:"",error:""},
   guest:false
 };
 var otpTimer=null,socialTimer=null,socialDoneTimer=null;
 function authGo(name){AUTH.screen=name;render();window.scrollTo(0,0)}
-function startOtp(purpose,target,via){
-  AUTH.otp={purpose:purpose,target:target,via:via,digits:["","","","","",""],error:"",busy:false,countdown:30,resent:false};
+/* ---- Real email verification codes ----
+   The backend on this domain sends a real 6-digit code by email:
+   POST /api/send-code {email, purpose} -> {ok, token}
+   POST /api/verify-code {token, code} -> {ok} / {ok:false, error}
+   Results resolve to {ok:true,...} or {ok:false, unavailable:bool} —
+   "unavailable" means the endpoint itself can't be reached as a JSON
+   API (e.g. the page is opened somewhere without /api), so the UI can
+   say the email service is unavailable instead of blaming the user. */
+function apiPost(path,body){
+  return fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}).then(function(res){
+    return res.json().then(function(data){return {status:res.status,data:data}},function(){return {status:res.status,data:null}});
+  },function(){return {status:0,data:null}});
+}
+function sendCodeRequest(email,purpose){
+  return apiPost("/api/send-code",{email:email,purpose:purpose}).then(function(r){
+    if(r.data&&r.data.ok&&r.data.token)return {ok:true,token:r.data.token};
+    if(!r.data||r.status===404||r.status===405)return {ok:false,unavailable:true};
+    return {ok:false,unavailable:false};
+  });
+}
+function verifyCodeRequest(token,code){
+  return apiPost("/api/verify-code",{token:token,code:code}).then(function(r){
+    if(r.data&&r.data.ok)return {ok:true};
+    if(!r.data||r.status===404||r.status===405)return {ok:false,unavailable:true};
+    return {ok:false,unavailable:false};
+  });
+}
+function startOtp(purpose,target,via,token){
+  AUTH.otp={purpose:purpose,target:target,via:via,token:token||"",digits:["","","","","",""],error:"",busy:false,countdown:30,resent:false};
   AUTH.screen="otp";render();window.scrollTo(0,0);
   if(otpTimer)clearInterval(otpTimer);
   otpTimer=setInterval(function(){
@@ -1928,7 +1956,7 @@ function resetRefresh(){var R=AUTH.reset;var v=passwordStrong(R.password)&&R.con
 function MethodToggle(stateKey){
   var m=AUTH[stateKey].method;
   function opt(mm,label,iconName){
-    return '<button type="button" aria-pressed="'+(m===mm)+'" onclick="AUTH.'+stateKey+'.method=\''+mm+'\';AUTH.'+stateKey+'.touched=false;render()" class="flex flex-1 items-center justify-center gap-2 rounded-lg text-sm font-medium transition" style="padding:.5rem .75rem;border-radius:8px;'+(m===mm?"background:var(--color-brand);color:#fff":"color:var(--color-dim2)")+'">'+ic(iconName,"")+' '+label+'</button>';
+    return '<button type="button" aria-pressed="'+(m===mm)+'" onclick="AUTH.'+stateKey+'.method=\''+mm+'\';AUTH.'+stateKey+'.touched=false;if(AUTH.'+stateKey+'.error!=null)AUTH.'+stateKey+'.error=\'\';render()" class="flex flex-1 items-center justify-center gap-2 rounded-lg text-sm font-medium transition" style="padding:.5rem .75rem;border-radius:8px;'+(m===mm?"background:var(--color-brand);color:#fff":"color:var(--color-dim2)")+'">'+ic(iconName,"")+' '+label+'</button>';
   }
   return '<div class="seg-toggle" role="group" aria-label="'+esc(T("Sign in with your email or mobile number."))+'">'+opt("email",T("Email"),"mail")+opt("phone",T("Phone number"),"phone")+'</div>';
 }
@@ -2047,12 +2075,19 @@ function submitRegister(){
   if(DB.customers.some(function(a){return a.email&&a.email.toLowerCase()===emailKey})){R.dupError=T("An account with this email already exists. Sign in instead.");render();return}
   if(DB.customers.some(function(a){return phoneKey(a.phone)&&phoneKey(a.phone)===phoneKey(R.phone)})){R.dupError=T("An account with this mobile number already exists. Sign in instead.");render();return}
   R.dupError="";R.busy=true;render();
-  setTimeout(function(){
+  /* The account is NOT created yet — the registration details are held
+     in memory only, and the customer record is created in verifyOtp
+     once the emailed code checks out. */
+  AUTH.pendingReg={name:R.name.trim(),email:emailKey,phone:R.code+" "+R.phone.trim()};
+  sendCodeRequest(emailKey,"register").then(function(res){
     R.busy=false;
-    var nc={id:nid(),name:R.name.trim(),phone:R.code+" "+R.phone.trim(),whatsapp:R.code+" "+R.phone.trim(),email:emailKey,language:"en",isDemo:0,photoUrl:null,accountStatus:"approved",createdAt:new Date().toISOString()};
-    DB.customers.push(nc);DB.currentCustomerId=nc.id;
-    startOtp("register",emailKey,T("Email"));
-  },700);
+    if(res.ok){startOtp("register",emailKey,T("Email"),res.token)}
+    else {
+      AUTH.pendingReg=null;
+      R.dupError=res.unavailable?T("Email service is currently unavailable. Please try again later."):T("Couldn't send the code — check your connection and try again.");
+      render();
+    }
+  });
 }
 function ForgotScreen(){
   var F=AUTH.forgot;
@@ -2063,7 +2098,7 @@ function ForgotScreen(){
     +'<div class="flex items-center justify-center bg-brand-15 text-brand" style="margin-top:.5rem;width:48px;height:48px;border-radius:1rem">'+ic("key","")+'</div>'
     +'<h1 class="font-bold tracking-tight text-fog" style="margin-top:1rem;font-size:26px">'+T("Forgot Password?")+'</h1>'
     +'<p class="text-sm leading-relaxed text-dim2" style="margin-top:.375rem">'+T("Enter your email address or phone number to recover your account.")+'</p>'
-    +'<p class="text-xs leading-relaxed text-dim2" style="margin-top:.75rem;border-radius:10px;border:1px solid color-mix(in srgb,var(--color-warn) 40%,transparent);background:color-mix(in srgb,var(--color-warn) 10%,transparent);padding:.625rem .875rem">'+T("A real code by email needs a connected email service. For now, the demo code 123456 will be used on the next screen.")+'</p>'
+    +(F.error?'<p role="alert" class="text-err" style="margin-top:.75rem;border-radius:10px;border:1px solid color-mix(in srgb,var(--color-err) 40%,transparent);background:color-mix(in srgb,var(--color-err) 10%,transparent);padding:.625rem .875rem;font-size:13px">'+esc(F.error)+'</p>':"")
     +'<div style="margin-top:1.5rem">'+MethodToggle("forgot")+'</div>'
     +'<form class="flex flex-col" style="margin-top:1.25rem;gap:1rem" onsubmit="event.preventDefault();submitForgot()">';
   if(F.method==="email")h+=Field(T("Email address"),iconInput("mail",'<input type="email" dir="ltr" autocomplete="email" aria-label="'+esc(T("Email address"))+'" placeholder="name@example.com" class="inp" style="padding-inline-start:2.25rem;text-align:start" value="'+attr(F.email)+'" oninput="AUTH.forgot.email=this.value;forgotRefresh()" />'),emailErr);
@@ -2076,10 +2111,17 @@ function submitForgot(){
   var F=AUTH.forgot;F.touched=true;
   var valid=F.method==="email"?EMAIL_RE.test(F.email.trim()):validPhone(F.phone);
   if(!valid||F.busy){render();return}
-  F.busy=true;render();
-  var target=F.method==="email"?F.email.trim():F.code+" "+F.phone.trim();
-  var via=F.method==="email"?T("Email"):"SMS";
-  setTimeout(function(){F.busy=false;startOtp("recover",target,via)},900);
+  if(F.method==="phone"){F.error=T("SMS codes aren't available yet — please use email to recover your account.");render();return}
+  F.error="";F.busy=true;render();
+  var email=F.email.trim();
+  sendCodeRequest(email,"recover").then(function(res){
+    F.busy=false;
+    if(res.ok){startOtp("recover",email,T("Email"),res.token)}
+    else {
+      F.error=res.unavailable?T("Email service is currently unavailable. Please try again later."):T("Couldn't send the code — check your connection and try again.");
+      render();
+    }
+  });
 }
 function OtpScreen(){
   var O=AUTH.otp;
@@ -2091,14 +2133,14 @@ function OtpScreen(){
     +'<div class="flex items-center justify-center bg-brand-15 text-brand" style="margin-top:.5rem;width:48px;height:48px;border-radius:1rem">'+ic("shield","")+'</div>'
     +'<h1 class="font-bold tracking-tight text-fog" style="margin-top:1rem;font-size:24px">'+T("Verify your account")+'</h1>'
     +'<p class="text-sm leading-relaxed text-dim2" style="margin-top:.375rem">'+T("Enter the 6-digit code we sent to")+' <span dir="ltr" class="font-medium text-fog">'+esc(O.target)+'</span> ('+esc(O.via)+')</p>'
-    +'<div class="text-fog" style="margin-top:1rem;border-radius:10px;border:1px solid color-mix(in srgb,var(--color-brand) 30%,transparent);background:color-mix(in srgb,var(--color-brand) 10%,transparent);padding:.625rem .875rem;font-size:13px">'+T("Email delivery isn't connected yet — sending a real code by email needs a connected email service. Until then, the demo code below works.")+' <span class="font-semibold">'+T("Demo code:")+'</span> <span dir="ltr" class="font-bold" style="letter-spacing:.1em">'+DEMO_OTP+'</span></div>'
+    +'<p class="text-xs leading-relaxed text-dim2" style="margin-top:.5rem">'+T("The code was sent to your email and is valid for 10 minutes.")+'</p>'
     +'<div class="flex justify-center gap-2" dir="ltr" style="margin-top:1.25rem;gap:.5rem">'+boxes+'</div>';
   if(O.error)h+='<p class="text-center text-err" role="alert" style="margin-top:.75rem;font-size:13px">'+esc(O.error)+'</p>';
-  if(O.resent)h+='<p class="text-center text-ok" style="margin-top:.75rem;font-size:13px">'+T("A new demo code is ready above.")+'</p>';
+  if(O.resent)h+='<p class="text-center text-ok" style="margin-top:.75rem;font-size:13px">'+T("A new code was sent to your email.")+'</p>';
   h+='<button type="button" onclick="verifyOtp()" '+(O.busy||code.length<6?"disabled":"")+' class="btn-p" style="margin-top:1.5rem;width:100%">'+(O.busy?ic("loader","spin")+' '+T("Verifying…"):T("Verify"))+'</button>'
     +'<div class="text-center text-sm text-dim2" style="margin-top:1rem">';
   if(O.countdown>0)h+='<span>'+T("Resend code in")+' <span dir="ltr" class="font-medium text-fog" id="otp-count">'+O.countdown+'</span> '+T("seconds")+'</span>';
-  else h+='<button type="button" onclick="resendOtp()" class="font-semibold text-brand2">'+T("Resend code")+'</button>';
+  else h+='<button type="button" onclick="resendOtp()" '+(O.busy?"disabled":"")+' class="font-semibold text-brand2">'+T("Resend code")+'</button>';
   h+='</div></div>';
   return h;
 }
@@ -2125,7 +2167,20 @@ function otpPaste(e){
   render();
   var f=document.getElementById("otp-"+Math.min(text.length,5));if(f)f.focus();
 }
-function resendOtp(){AUTH.otp.countdown=30;AUTH.otp.resent=true;AUTH.otp.digits=["","","","","",""];startOtpKeep()}
+function resendOtp(){
+  var O=AUTH.otp;if(O.busy)return;
+  O.busy=true;O.error="";render();
+  sendCodeRequest(O.target,O.purpose).then(function(res){
+    O.busy=false;
+    if(res.ok){
+      O.token=res.token;O.countdown=30;O.resent=true;O.digits=["","","","","",""];
+      startOtpKeep();
+    } else {
+      O.error=res.unavailable?T("Email service is currently unavailable. Please try again later."):T("Couldn't send the code — check your connection and try again.");
+      render();
+    }
+  });
+}
 function startOtpKeep(){
   if(otpTimer)clearInterval(otpTimer);
   otpTimer=setInterval(function(){
@@ -2138,14 +2193,27 @@ function startOtpKeep(){
 }
 function verifyOtp(){
   var O=AUTH.otp;var code=O.digits.join("");
-  O.busy=true;render();
-  setTimeout(function(){
+  if(O.busy||code.length<6)return;
+  O.busy=true;O.error="";render();
+  verifyCodeRequest(O.token,code).then(function(res){
     O.busy=false;
-    if(code===DEMO_OTP){
-      if(O.purpose==="register")finishAuth(T("Account created — welcome to Macintosh."));
+    if(res.ok){
+      if(O.purpose==="register"){
+        /* Only now — after the emailed code checks out — is the held
+           registration turned into a real customer account. */
+        var P=AUTH.pendingReg;
+        if(P){
+          var nc={id:nid(),name:P.name,phone:P.phone,whatsapp:P.phone,email:P.email,language:"en",isDemo:0,photoUrl:null,accountStatus:"approved",createdAt:new Date().toISOString()};
+          DB.customers.push(nc);DB.currentCustomerId=nc.id;AUTH.pendingReg=null;
+        }
+        finishAuth(T("Account created — welcome to Macintosh."));
+      }
       else authGo("reset");
-    } else {O.error=T("That code isn't right. Check it and try again.");render()}
-  },800);
+    } else {
+      O.error=res.unavailable?T("Email service is currently unavailable. Please try again later."):T("That code isn't right or has expired. Check it and try again.");
+      render();
+    }
+  });
 }
 function ResetScreen(){
   var R=AUTH.reset;
