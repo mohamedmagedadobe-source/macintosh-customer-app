@@ -1,0 +1,40 @@
+name: Unzip uploaded source
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip the uploaded source zip
+        run: |
+          set -e
+          if [ ! -f macintosh-customer-app-native.zip ]; then
+            echo "No source zip found, nothing to do."
+            exit 0
+          fi
+          mkdir -p _extract
+          unzip -q macintosh-customer-app-native.zip -d _extract
+          rm -rf _extract/__MACOSX
+          find _extract -name '.DS_Store' -delete || true
+          shopt -s dotglob nullglob
+          items=(_extract/*)
+          if [ "${#items[@]}" -eq 1 ] && [ -d "${items[0]}" ]; then
+            mv "${items[0]}"/* .
+          else
+            mv _extract/* .
+          fi
+          shopt -u dotglob nullglob
+          rm -rf _extract macintosh-customer-app-native.zip
+          ls -la
+      - name: Commit extracted source
+        run: |
+          git config user.name "mohamedmagedadobe-source"
+          git config user.email "mohamedmagedadobe-source@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "Add customer app source files [skip ci]" || echo "Nothing to commit"
+          git push
