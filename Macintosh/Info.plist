@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>Macintosh</string>
+	<key>CFBundleName</key>
+	<string>Macintosh</string>
+	<key>UILaunchStoryboardName</key>
+	<string></string>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Macintosh needs camera access to photograph your device from fixed angles for the intake report, so the exterior condition is documented before repair.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Macintosh needs photo library access so you can attach existing photos of your device to a repair booking.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Macintosh saves the repair report photos to your photo library.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Macintosh needs microphone access only to test the microphone during the device inspection, with your permission.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Macintosh uses your location only to show the Dokki branch (73 Zahraa Street) and directions to it (optional).</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+</dict>
+</plist>
