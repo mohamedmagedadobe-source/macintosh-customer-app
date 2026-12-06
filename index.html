@@ -3291,7 +3291,16 @@ function assistantSnapshot(){
   var active=tickets.filter(function(t){return t.stage!=="delivered"});
   var pending=active.find(function(t){return t.approvalState==="pending"})||null;
   var bookings=myBookings().filter(function(b){return b.status==="upcoming"}).length;
-  return {firstName:m.name.split(" ")[0],active:active.length,pending:pending?{model:pending.model,ref:pending.ref}:null,bookings:bookings,devices:myDevices().length};
+  /* Live repair list for the assistant: every active repair (stage not
+     delivered) with its model, ref, step number out of the 9 stages,
+     the stage name, and whether it is waiting on the customer's approval. */
+  var repairs=active.map(function(t){
+    var en=STAGES.find(function(x){return x.key===t.stage});
+    return {model:t.model,ref:t.ref,step:stageIndex(t.stage)+1,total:STAGES.length,stageLabel:stageLabel(t.stage),
+      stageLabelAr:(STAGES_AR[t.stage]||{}).label||t.stage,stageLabelEn:en?en.label:t.stage,
+      waitingApproval:t.approvalState==="pending"};
+  });
+  return {firstName:m.name.split(" ")[0],active:active.length,pending:pending?{model:pending.model,ref:pending.ref}:null,bookings:bookings,devices:myDevices().length,repairs:repairs};
 }
 /* The opening greeting follows the customer's UI language: Arabic UI
    gets an Arabic greeting (natural Egyptian dialect), English UI gets
@@ -3321,20 +3330,31 @@ function simulateReply(text){
      طلبي) with no branch words in the message. On the live path these
      questions go to POST /api/chat first anyway (see assistantAsk);
      this ordering keeps the offline fallback consistent with it. */
-  var branchWord=has("مواعيد","عنوان","فرع","مكان","إمتى","امتى","ساعات العمل","الدقي","branch","address","location","opening hours","dokki");
+  var branchWord=has("مواعيد","عنوان","فرع","مكان","إمتى","امتى","ساعات العمل","الدقي","branch","address","location","opening hours","working hours","hours","when are you open","when do you close","dokki");
   var ownRepair=has("إصلاحي","جهازي","طلبي","my repair","my device","my order");
-  if(ownRepair&&!branchWord)
-    return s.active>0
-      ?(ar?"عندك "+s.active+" تصليح شغّال دلوقتي يا معلم. افتح كارت التصليح من الشاشة الرئيسية وهتشوف وصلنا لفين، والفني شغّال على إيه، ويخلص إمتى."
-          :"You've got "+s.active+" repair(s) in progress. Open the repair card on your home screen to see the current stage, who's working on it and when it should be done.")
-      :(ar?"مفيش تصليح شغّال ليك دلوقتي يا صاحبي. أول ما تحجز تصليح، تتبّعه هيظهر على طول في الشاشة الرئيسية."
-          :"You don't have an active repair right now. Once you book one, its live tracking shows up right on your home screen.");
+  if(ownRepair&&!branchWord){
+    /* The repair-status reply is built from the live repairs list:
+       for each active repair — model, ref, step (e.g. step 6 of 9),
+       stage name, and a note when it is waiting on the customer's
+       approval. No active repairs keeps the «no repair running» reply. */
+    if(s.repairs&&s.repairs.length){
+      var rLines=s.repairs.map(function(r){
+        var line=ar?("جهازك "+r.model+" ("+r.ref+") وصل للخطوة "+r.step+" من "+r.total+": "+r.stageLabelAr)
+          :("Your "+r.model+" ("+r.ref+") is at step "+r.step+" of "+r.total+": "+r.stageLabelEn);
+        if(r.waitingApproval)line+=ar?" — ومستني موافقتك عشان نكمّل.":" — and it's waiting for your approval to continue.";
+        return line;
+      });
+      return (ar?"دي حالة تصليحاتك دلوقتي يا معلم: ":"Here's where your repairs stand right now: ")+rLines.join(ar?"؛ ":"; ");
+    }
+    return ar?"مفيش تصليح شغّال ليك دلوقتي يا صاحبي. أول ما تحجز تصليح، تتبّعه هيظهر على طول في الشاشة الرئيسية."
+      :"You don't have an active repair right now. Once you book one, its live tracking shows up right on your home screen.";
+  }
   if(branchWord||has("فين","where"))
     return ar?"إحنا في الدقي يا معلم — 73 شارع الزهراء. شغّالين من الحد للخميس، من 10 الصبح لـ 8 بالليل، والجمعة والسبت إجازة."
       :"We're in Dokki — 73 Zahraa Street. Open Sunday to Thursday, 10 AM to 8 PM, and closed Friday and Saturday.";
   if(has("book","repair","fix","حجز","إصلاح","اصلح","احجز"))
-    return ar?"الحجز سهل يا معلم: دوس «احجز تصليح»، اختار جهازك واللي عايز تتشيّك عليه، اختار معاد في فرع الدقي، ووافق على رسوم التشيك. تحب أفتحلك الحجز؟"
-      :"Booking is easy: tap Book a Repair, pick your device and what to check, choose a time at the Dokki branch, and approve the inspection fee. Want me to open the booking for you?";
+    return ar?"الحجز سهل يا معلم: دوس «احجز تصليح»، اختار جهازك واللي عايز تتشيّك عليه، اختار معاد في فرع الدقي، ووافق على رسوم التشيك ("+(DB.inspectionFee||"50 جنيه")+"). تحب أفتحلك الحجز؟"
+      :"Booking is easy: tap Book a Repair, pick your device and what to check, choose a time at the Dokki branch, and approve the inspection fee ("+(DB.inspectionFee||"EGP 50")+"). Want me to open the booking for you?";
   if(has("approv","price","cost","موافقة","سعر","تكلفة"))
     return s.pending
       ?(ar?"جهازك "+s.pending.model+" ("+s.pending.ref+") عنده عرض إصلاح مستني موافقتك. تقدر تختار قطعة أصلية (ضمان 12 شهر) أو قطعة هاي كوبي (ضمان 3 شهور) قبل ما نبدأ."
@@ -3344,12 +3364,15 @@ function simulateReply(text){
   if(has("warranty","ضمان"))
     return ar?"الضمان بسيط: القطع الأصلية ضمانها 12 شهر، والهاي كوبي 3 شهور، وبيبدأ تلقائيًا لما تستلم جهازك بعد الإصلاح. ضماناتك النشطة موجودة في بطاقة الضمان في الشاشة الرئيسية."
       :"Warranty is simple: genuine parts carry 12 months, high-copy parts 3 months, and it starts automatically when your repaired device is delivered. Your active warranties live in the Warranty card on your home screen.";
-  if(has("check","inspect","فحص","تشيك"))
-    return ar?"كل جهاز بيعدي بفحص كامل عند الاستقبال — الشاشة والبطارية والمنافذ والكاميرات وأكتر — وبتشوف كل النتائج والملاحظات والصور في قسم فحص الجهاز. وتقدر كمان تعمل فحص ذاتي موجّه بنفسك قبل الزيارة."
-      :"Every device gets a full check at reception — screen, battery, ports, cameras and more — and you see every result, note and photo in the Device Check section. You can also run a guided self-check yourself before visiting.";
+  /* The fee branch comes BEFORE the inspection branch: a question like
+     «رسوم التشيك كام؟» carries both words, and the price must lead the
+     answer — never the inspection explanation without the fee. */
   if(has("fee","pay","فلوس","رسوم","دفع"))
-    return ar?"الفحص خدمة مدفوعة"+(DB.inspectionFee?": "+DB.inspectionFee:"")+"، وتدفع في الفرع عن طريق InstaPay أو Visa أو Apple Pay أو Vodafone Cash. ومفيش أي إصلاح بيبدأ من غير موافقتك."
-      :"The inspection is a paid service"+(DB.inspectionFee?": "+DB.inspectionFee:"")+", paid at the branch by InstaPay, Visa, Apple Pay or Vodafone Cash. No repair ever starts without your approval.";
+    return ar?"رسوم التشيك "+(DB.inspectionFee||"50 جنيه")+" يا معلم، والدفع في الفرع عن طريق InstaPay أو Visa أو Apple Pay أو Vodafone Cash. وانت بتشوف نتيجة الفحص والملاحظات والصور، وبتوافق على الرسوم قبل ما تحجز."
+      :"The inspection fee is "+(DB.inspectionFee||"EGP 50")+", paid at the branch by InstaPay, Visa, Apple Pay or Vodafone Cash. You see the inspection results, notes and photos, and you approve the fee before you book.";
+  if(has("check","inspect","فحص","تشيك"))
+    return ar?"كل جهاز بيعدي بفحص كامل عند الاستقبال — الشاشة والبطارية والمنافذ والكاميرات وأكتر — وبتشوف كل النتائج والملاحظات والصور في قسم فحص الجهاز. وتقدر كمان تعمل فحص ذاتي موجّه بنفسك قبل الزيارة. ورسوم التشيك "+(DB.inspectionFee||"50 جنيه")+"، بتدفعها في الفرع."
+      :"Every device gets a full check at reception — screen, battery, ports, cameras and more — and you see every result, note and photo in the Device Check section. You can also run a guided self-check yourself before visiting. The inspection fee is "+(DB.inspectionFee||"EGP 50")+", paid at the branch.";
   if(has("human","call","phone","contact","كلم","اتصال","بشري"))
     return ar?"تقدر توصل للفرع عن طريق macintosh-eg.com، أو تعالى الفرع في الدقي — من الأحد للخميس، 10 الصبح لـ 8 بالليل. ولأي حاجة عن إصلاحك، صفحة الإصلاح فيها آخر حالة."
       :"You can reach the branch through macintosh-eg.com, or just drop by in Dokki — Sun–Thu, 10 AM–8 PM. For anything about a repair, your repair page has the latest status.";
@@ -3405,7 +3428,7 @@ function checkChatLink(){
 }
 function serverChat(text,done){
   var s=assistantSnapshot();
-  var ctx={firstName:s.firstName,active:s.active,bookings:s.bookings,devices:s.devices,pending:s.pending,lang:msgIsArabic(text)?"ar":"en",
+  var ctx={firstName:s.firstName,active:s.active,bookings:s.bookings,devices:s.devices,pending:s.pending,repairs:s.repairs,lang:msgIsArabic(text)?"ar":"en",
     style:"Reply in the customer's own language. For Arabic, speak natural Egyptian dialect (عامية مصرية) — short, direct, warm and casual, the way you'd chat with a friend (e.g. «تمام يا معلم»، «الحمد لله يا صاحبي») — never formal Modern Standard Arabic, no stiff or canned phrases. For English, keep it plain, natural and short. Small talk gets a natural social reply first, then offer help."};
   var ctrl=null;
   try{ctrl=new AbortController();setTimeout(function(){try{ctrl.abort()}catch(e){}},20000)}catch(e){}
