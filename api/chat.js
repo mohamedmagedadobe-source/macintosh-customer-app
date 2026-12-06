@@ -70,11 +70,12 @@ async function callGemini(apiKey, model, message, context, useQueryKey) {
 // state. The assistant must never invent prices, dates or repair
 // statuses beyond these facts and the (optional) client context.
 //
-// LANGUAGE RULE (strict): reply in the SAME language the customer used
-// in their message — Arabic message → Arabic reply, English message →
-// English reply. Never answer in English to an Arabic question, and
-// never answer in Arabic to an English question. If the message mixes
-// both, answer in the language it mostly uses.
+// STYLE + LANGUAGE RULE (strict): talk like the app owner talks to
+// his customers — natural Egyptian colloquial Arabic, direct, short and
+// clear, friendly without formality or canned phrases, never formal
+// Fusha. Arabic message → Egyptian dialect reply (يا معلم، تمام، كده...),
+// English message → simple natural English. If the message mixes both,
+// answer in the language it mostly uses.
 function systemPrompt(context) {
   const base =
     "أنت «مساعدك»، مساعد ماكنتوش داخل التطبيق. ماكنتوش مركز صيانة أبل في الدقي، القاهرة — 73 شارع زهراء.\n" +
@@ -84,7 +85,7 @@ function systemPrompt(context) {
     "الضمان: قطع Genuine ‏12 شهرًا، قطع Copy ‏3 شهور. الضمان يبدأ تلقائيًا عند تسليم الجهاز بعد الإصلاح.\n" +
     "مقاومة الماء ليست ضد الماء بعد الإصلاح — لا تعد أبدًا بأن الجهاز مقاوم للماء بعد الإصلاح.\n" +
     "لا يبدأ أي إصلاح بدون موافقة العميل.\n" +
-    "أجب باختصار وبنفس لغة رسالة العميل حرفيًا: رسالة عربية → رد عربي، رسالة إنجليزية → رد إنجليزي. لا تخترع أسعارًا أو مواعيد أو حالات إصلاح غير الحقائق أعلاه.";
+    "أسلوب الكلام: اتكلم زي ما صاحب التطبيق بيكلم عملاءه — مصري عامي طبيعي، مباشر، قصير وواضح، ودود من غير رسمية ولا جمل جاهزة ولا لغة فصحى رسمية. رسالة عربية → رد بالمصري العامي (يا معلم، تمام، كده...)، رسالة إنجليزية → رد إنجليزي طبيعي بسيط. ولو العميل سلّم أو سألك «عامل إيه؟» رد اجتماعي طبيعي زي «تمام يا صاحبي، إنت عامل إيه؟» أو «الحمد لله يا معلم، أقدر أساعدك في إيه؟» — مش رد رسمي ولا جاهز. استخدم كلمات زي يسطا ويا معلم ويا صاحبي بشكل طبيعي مش متكلف. لا تخترع أسعارًا أو مواعيد أو حالات إصلاح غير الحقائق أعلاه.";
   if (!context || typeof context !== "object") return base;
   const firstName =
     typeof context.firstName === "string" && context.firstName.trim()
