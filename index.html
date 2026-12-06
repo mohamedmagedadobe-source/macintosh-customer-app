@@ -3293,11 +3293,17 @@ function assistantSnapshot(){
   var bookings=myBookings().filter(function(b){return b.status==="upcoming"}).length;
   return {firstName:m.name.split(" ")[0],active:active.length,pending:pending?{model:pending.model,ref:pending.ref}:null,bookings:bookings,devices:myDevices().length};
 }
+/* The opening greeting follows the customer's UI language: Arabic UI
+   gets an Arabic greeting (natural Egyptian dialect), English UI gets
+   English — never English by default. */
 function greetingFor(){
-  var s=assistantSnapshot();
-  if(s.pending)return T("Hi")+" "+s.firstName+" — "+T("your")+" "+s.pending.model+" ("+s.pending.ref+") "+T("is waiting for your approval to start the repair. Tap below and I'll take you there.");
-  if(s.active>0)return T("Hi")+" "+s.firstName+" — "+T("you have")+" "+s.active+" "+T("active repair(s) with us. Want a quick status update?");
-  return T("Hi")+" "+s.firstName+" — "+T("I'm your Macintosh assistant. I can help you book a repair, track a device, or explain your warranty.");
+  var s=assistantSnapshot();var ar=P.lang==="ar";
+  if(s.pending)return ar?"أهلاً بيك في ماكنتوش، يا "+s.firstName+"! أنا مساعدك. جهازك "+s.pending.model+" ("+s.pending.ref+") مستني موافقتك عشان نبدأ التصليح — دوس تحت وأنا أودّيك لهناك."
+    :"Welcome to Macintosh, "+s.firstName+"! I'm your assistant. Your "+s.pending.model+" ("+s.pending.ref+") is waiting for your approval so we can start the repair — tap below and I'll take you there.";
+  if(s.active>0)return ar?"أهلاً بيك في ماكنتوش، يا "+s.firstName+"! أنا مساعدك. عندك "+s.active+" تصليح شغّال عندنا — تحب أقولك وصلوا لفين؟"
+    :"Welcome to Macintosh, "+s.firstName+"! I'm your assistant. You have "+s.active+" repair(s) in progress with us — want me to tell you where they've got to?";
+  return ar?"أهلاً بيك في ماكنتوش، يا "+s.firstName+"! أنا مساعدك. أقدر أساعدك تحجز تصليح، تتابع جهازك، أو أشرحلك الضمان."
+    :"Welcome to Macintosh, "+s.firstName+"! I'm your assistant. I can help you book a repair, track your device, or explain your warranty.";
 }
 /* The local fallback replies answer in the language of the customer's
    own message — Arabic script in the message means an Arabic reply,
@@ -3306,15 +3312,29 @@ function msgIsArabic(text){return /[\u0600-\u06FF]/.test(text||"")}
 function simulateReply(text){
   var s=assistantSnapshot();var q=text.toLowerCase();var ar=msgIsArabic(text);
   function has(){for(var i=0;i<arguments.length;i++)if(q.indexOf(arguments[i])>-1)return true;return false}
-  if(has("book","repair","fix","حجز","إصلاح","اصلح","احجز"))
-    return ar?"الحجز سهل: اضغط «احجز إصلاح»، اختر جهازك واللي عايز تفحصه، اختر ميعاد في فرع الدقي، ووافق على رسوم الفحص. تحب أفتح لك الحجز؟"
-      :"Booking is easy: tap Book a Repair, pick your device and what to check, choose a time at the Dokki branch, and approve the inspection fee. Want me to open the booking for you?";
-  if(has("track","status","where","تتبع","حالة","فين"))
+  /* Branch / hours / location intent is checked FIRST and always wins:
+     any question carrying branch words (مواعيد / عنوان / فرع / مكان /
+     إمتى / ساعات العمل / الدقي …) gets the branch answer — never the
+     repair-status reply — even when the same sentence also mentions
+     repairs or the word «فين». The repair-status reply below is only
+     for a customer asking about their OWN repair (إصلاحي / جهازي /
+     طلبي) with no branch words in the message. On the live path these
+     questions go to POST /api/chat first anyway (see assistantAsk);
+     this ordering keeps the offline fallback consistent with it. */
+  var branchWord=has("مواعيد","عنوان","فرع","مكان","إمتى","امتى","ساعات العمل","الدقي","branch","address","location","opening hours","dokki");
+  var ownRepair=has("إصلاحي","جهازي","طلبي","my repair","my device","my order");
+  if(ownRepair&&!branchWord)
     return s.active>0
-      ?(ar?"عندك "+s.active+" إصلاح نشط. افتح بطاقة الإصلاح في الشاشة الرئيسية عشان تشوف مرحلته الحالية والفني والوقت المتوقع للإنهاء."
-          :"You have "+s.active+" active repair(s). Open the repair card on your home screen to see its live stage, technician and estimated completion.")
-      :(ar?"معندكش إصلاح نشط دلوقتي. لما تحجز إصلاح، تتبّعه المباشر هيظهر في الشاشة الرئيسية."
-          :"You don't have an active repair right now. When you book one, its live tracking will appear on your home screen.");
+      ?(ar?"عندك "+s.active+" تصليح شغّال دلوقتي يا معلم. افتح كارت التصليح من الشاشة الرئيسية وهتشوف وصلنا لفين، والفني شغّال على إيه، ويخلص إمتى."
+          :"You've got "+s.active+" repair(s) in progress. Open the repair card on your home screen to see the current stage, who's working on it and when it should be done.")
+      :(ar?"مفيش تصليح شغّال ليك دلوقتي يا صاحبي. أول ما تحجز تصليح، تتبّعه هيظهر على طول في الشاشة الرئيسية."
+          :"You don't have an active repair right now. Once you book one, its live tracking shows up right on your home screen.");
+  if(branchWord||has("فين","where"))
+    return ar?"إحنا في الدقي يا معلم — 73 شارع الزهراء. شغّالين من الحد للخميس، من 10 الصبح لـ 8 بالليل، والجمعة والسبت إجازة."
+      :"We're in Dokki — 73 Zahraa Street. Open Sunday to Thursday, 10 AM to 8 PM, and closed Friday and Saturday.";
+  if(has("book","repair","fix","حجز","إصلاح","اصلح","احجز"))
+    return ar?"الحجز سهل يا معلم: دوس «احجز تصليح»، اختار جهازك واللي عايز تتشيّك عليه، اختار معاد في فرع الدقي، ووافق على رسوم التشيك. تحب أفتحلك الحجز؟"
+      :"Booking is easy: tap Book a Repair, pick your device and what to check, choose a time at the Dokki branch, and approve the inspection fee. Want me to open the booking for you?";
   if(has("approv","price","cost","موافقة","سعر","تكلفة"))
     return s.pending
       ?(ar?"جهازك "+s.pending.model+" ("+s.pending.ref+") عنده عرض إصلاح مستني موافقتك. تقدر تختار قطعة أصلية (ضمان 12 شهر) أو قطعة هاي كوبي (ضمان 3 شهور) قبل ما نبدأ."
@@ -3330,12 +3350,12 @@ function simulateReply(text){
   if(has("fee","pay","فلوس","رسوم","دفع"))
     return ar?"الفحص خدمة مدفوعة"+(DB.inspectionFee?": "+DB.inspectionFee:"")+"، وتدفع في الفرع عن طريق InstaPay أو Visa أو Apple Pay أو Vodafone Cash. ومفيش أي إصلاح بيبدأ من غير موافقتك."
       :"The inspection is a paid service"+(DB.inspectionFee?": "+DB.inspectionFee:"")+", paid at the branch by InstaPay, Visa, Apple Pay or Vodafone Cash. No repair ever starts without your approval.";
-  if(has("hour","open","branch","مواعيد","فرع","عنوان"))
-    return ar?"إحنا في الدقي — 73 شارع الزهراء، شغالين من الأحد للخميس، من 10 الصبح لـ 8 بالليل. الجمعة والسبت إجازة."
-      :"We're in Dokki — 73 Zahraa Street, open Sunday to Thursday, 10 AM to 8 PM. We're closed on Friday and Saturday.";
   if(has("human","call","phone","contact","كلم","اتصال","بشري"))
     return ar?"تقدر توصل للفرع عن طريق macintosh-eg.com، أو تعالى الفرع في الدقي — من الأحد للخميس، 10 الصبح لـ 8 بالليل. ولأي حاجة عن إصلاحك، صفحة الإصلاح فيها آخر حالة."
       :"You can reach the branch through macintosh-eg.com, or just drop by in Dokki — Sun–Thu, 10 AM–8 PM. For anything about a repair, your repair page has the latest status.";
+  if(has("عامل ايه","عامل إيه","ازيك","إزيك","اخبارك","أخبارك","how are you","what's up","whats up"))
+    return ar?"الحمد لله يا معلم، تمام. إنت عامل إيه؟ أقدر أساعدك في إيه؟"
+      :"All good here, thanks! How are you doing? What can I help with?";
   if(has("hello","hi","salam","سلام","اهلا","مرحبا")){
     if(s.pending)return ar?"أهلًا "+s.firstName+" — جهازك "+s.pending.model+" ("+s.pending.ref+") مستني موافقتك عشان نبدأ الإصلاح. اضغط تحت وأنا أودّيك هناك."
       :"Hi "+s.firstName+" — your "+s.pending.model+" ("+s.pending.ref+") is waiting for your approval to start the repair. Tap below and I'll take you there.";
@@ -3347,8 +3367,8 @@ function simulateReply(text){
   if(has("thank","شكرا"))
     return ar?"العفو، "+s.firstName+". أقدر أساعدك في حاجة تانية عن أجهزتك؟"
       :"You're welcome, "+s.firstName+". Anything else about your devices?";
-  return ar?"أقدر أساعدك في حجز إصلاح، تتبع جهازك، الموافقات، فحص الجهاز والضمان. جرّب أحد الإجراءات السريعة تحت — أو اسألني عن إصلاحك."
-    :"I can help with booking a repair, tracking your device, approvals, device checks and warranty. Try one of the quick actions below — or ask me about your repair.";
+  return ar?"أقدر أساعدك يا معلم في حجز تصليح، تتبّع جهازك، الموافقات، التشيك والضمان. جرّب زرار من اللي تحت — أو اسألني عن تصليحك."
+    :"I can help with booking a repair, tracking your device, approvals, device checks and warranty. Try one of the quick actions below — or just ask me about your repair.";
 }
 function preferenceReply(text){
   var q=text.toLowerCase();var ar=msgIsArabic(text);
@@ -3385,7 +3405,8 @@ function checkChatLink(){
 }
 function serverChat(text,done){
   var s=assistantSnapshot();
-  var ctx={firstName:s.firstName,active:s.active,bookings:s.bookings,devices:s.devices,pending:s.pending,lang:msgIsArabic(text)?"ar":"en"};
+  var ctx={firstName:s.firstName,active:s.active,bookings:s.bookings,devices:s.devices,pending:s.pending,lang:msgIsArabic(text)?"ar":"en",
+    style:"Reply in the customer's own language. For Arabic, speak natural Egyptian dialect (عامية مصرية) — short, direct, warm and casual, the way you'd chat with a friend (e.g. «تمام يا معلم»، «الحمد لله يا صاحبي») — never formal Modern Standard Arabic, no stiff or canned phrases. For English, keep it plain, natural and short. Small talk gets a natural social reply first, then offer help."};
   var ctrl=null;
   try{ctrl=new AbortController();setTimeout(function(){try{ctrl.abort()}catch(e){}},20000)}catch(e){}
   fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:text,context:ctx}),signal:ctrl?ctrl.signal:undefined})
