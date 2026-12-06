@@ -19,13 +19,62 @@
 import { methodGuard, readJson, sendJson } from "./_lib.js";
 
 const MODEL = "gemini-2.5-flash";
-const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
+const FALLBACK_MODEL = "gemini-2.0-flash";
 const MAX_MESSAGE_CHARS = 2000;
 const MAX_OUTPUT_TOKENS = 600;
+
+function geminiUrl(model) {
+  return `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+}
+
+// Upstream error detail, sanitised so no credential can ever leak into a
+// response: only the HTTP status and Google's own error message, with any
+// long token-like string stripped. This is what lets the live site be
+// diagnosed (e.g. model-not-found vs bad key) without Vercel logs.
+function upstreamDetail(status, json) {
+  const msg =
+    json && json.error && typeof json.error.message === "string"
+      ? json.error.message
+      : "";
+  const clean = msg
+    .replace(/[A-Za-z0-9_\-.]{20,}/g, "[redacted]")
+    .slice(0, 300);
+  return { status, message: clean || undefined };
+}
+
+async function callGemini(apiKey, model, message, context, useQueryKey) {
+  const url = useQueryKey
+    ? `${geminiUrl(model)}?key=${encodeURIComponent(apiKey)}`
+    : geminiUrl(model);
+  const headers = { "Content-Type": "application/json" };
+  if (!useQueryKey) headers["x-goog-api-key"] = apiKey;
+  const res = await fetch(url, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      system_instruction: { parts: [{ text: systemPrompt(context) }] },
+      contents: [{ parts: [{ text: message }] }],
+      generationConfig: { maxOutputTokens: MAX_OUTPUT_TOKENS, temperature: 0.7 },
+    }),
+  });
+  let json = null;
+  try {
+    json = await res.json();
+  } catch {
+    json = null;
+  }
+  return { res, json };
+}
 
 // Short Arabic system prompt with the Macintosh facts the assistant may
 // state. The assistant must never invent prices, dates or repair
 // statuses beyond these facts and the (optional) client context.
+//
+// LANGUAGE RULE (strict): reply in the SAME language the customer used
+// in their message — Arabic message → Arabic reply, English message →
+// English reply. Never answer in English to an Arabic question, and
+// never answer in Arabic to an English question. If the message mixes
+// both, answer in the language it mostly uses.
 function systemPrompt(context) {
   const base =
     "أنت «مساعدك»، مساعد ماكنتوش داخل التطبيق. ماكنتوش مركز صيانة أبل في الدقي، القاهرة — 73 شارع زهراء.\n" +
@@ -35,7 +84,7 @@ function systemPrompt(context) {
     "الضمان: قطع Genuine ‏12 شهرًا، قطع Copy ‏3 شهور. الضمان يبدأ تلقائيًا عند تسليم الجهاز بعد الإصلاح.\n" +
     "مقاومة الماء ليست ضد الماء بعد الإصلاح — لا تعد أبدًا بأن الجهاز مقاوم للماء بعد الإصلاح.\n" +
     "لا يبدأ أي إصلاح بدون موافقة العميل.\n" +
-    "أجب باختصار وبنفس لغة العميل (عربي أو إنجليزي). لا تخترع أسعارًا أو مواعيد أو حالات إصلاح غير الحقائق أعلاه.";
+    "أجب باختصار وبنفس لغة رسالة العميل حرفيًا: رسالة عربية → رد عربي، رسالة إنجليزية → رد إنجليزي. لا تخترع أسعارًا أو مواعيد أو حالات إصلاح غير الحقائق أعلاه.";
   if (!context || typeof context !== "object") return base;
   const firstName =
     typeof context.firstName === "string" && context.firstName.trim()
@@ -107,41 +156,66 @@ export default async function handler(req, res) {
     return sendJson(res, 503, { ok: false, error: "not_configured" });
   }
 
-  let geminiRes;
+  // 1) Primary attempt: gemini-2.5-flash, key in the x-goog-api-key header.
+  let attempt;
   try {
-    geminiRes = await fetch(GEMINI_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
-      },
-      body: JSON.stringify({
-        system_instruction: { parts: [{ text: systemPrompt(body.context) }] },
-        contents: [{ parts: [{ text: message }] }],
-        generationConfig: { maxOutputTokens: MAX_OUTPUT_TOKENS, temperature: 0.7 },
-      }),
-    });
+    attempt = await callGemini(apiKey, MODEL, message, body.context, false);
   } catch (err) {
     console.error("[chat] Gemini request failed:", err?.message);
     return sendJson(res, 502, { ok: false, error: "gemini_unreachable" });
   }
 
-  let json = null;
-  try {
-    json = await geminiRes.json();
-  } catch {
-    json = null;
+  // 2) If Google says the model is not found, retry once with the older
+  // stable flash model instead of failing the customer outright.
+  if (!attempt.res.ok && attempt.res.status === 404) {
+    console.error("[chat] Model not found, retrying with", FALLBACK_MODEL);
+    try {
+      attempt = await callGemini(apiKey, FALLBACK_MODEL, message, body.context, false);
+    } catch (err) {
+      console.error("[chat] Gemini retry failed:", err?.message);
+      return sendJson(res, 502, { ok: false, error: "gemini_unreachable" });
+    }
   }
+
+  // 3) If header auth is rejected, retry once with the key as a ?key=
+  // query param — some key formats are only accepted that way.
+  if (
+    !attempt.res.ok &&
+    (attempt.res.status === 401 || attempt.res.status === 403)
+  ) {
+    console.error("[chat] Header auth rejected, retrying with ?key=");
+    try {
+      attempt = await callGemini(apiKey, MODEL, message, body.context, true);
+    } catch (err) {
+      console.error("[chat] Gemini retry failed:", err?.message);
+      return sendJson(res, 502, { ok: false, error: "gemini_unreachable" });
+    }
+  }
+
+  const { res: geminiRes, json } = attempt;
   if (!geminiRes.ok) {
     const status = geminiRes.status;
-    console.error("[chat] Gemini error:", status, json?.error?.message || "");
+    const upstream = upstreamDetail(status, json);
+    console.error("[chat] Gemini error:", status, upstream.message || "");
     if (status === 400 || status === 401 || status === 403) {
-      return sendJson(res, 502, { ok: false, error: "gemini_auth_failed" });
+      return sendJson(res, 502, {
+        ok: false,
+        error: "gemini_auth_failed",
+        upstream,
+      });
     }
     if (status === 429) {
-      return sendJson(res, 429, { ok: false, error: "rate_limited" });
+      return sendJson(res, 429, {
+        ok: false,
+        error: "rate_limited",
+        upstream,
+      });
     }
-    return sendJson(res, 502, { ok: false, error: "gemini_error" });
+    return sendJson(res, 502, {
+      ok: false,
+      error: "gemini_error",
+      upstream,
+    });
   }
 
   const reply = extractReply(json);
