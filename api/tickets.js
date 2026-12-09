@@ -14,6 +14,9 @@
 // If they are missing the endpoint answers clearly instead of breaking:
 //   { ok: false, error: "tickets_not_configured", configured: false }
 // and both apps keep working on local sync only.
+// The @libsql/client import is dynamic (see getClient): if the package
+// is missing from the deployed install, the endpoint answers the same
+// clear 503 instead of crashing the function (FUNCTION_INVOCATION_FAILED).
 // Payloads over 200,000 chars are rejected with 413 payload_too_large
 // (never silently truncated — truncation would store corrupt JSON).
 //
@@ -21,7 +24,6 @@
 //   tickets(ref TEXT PRIMARY KEY, customer_email TEXT, customer_name TEXT,
 //           model TEXT, category TEXT, stage TEXT, issue TEXT,
 //           payload TEXT /* full ticket JSON */, updated_at TEXT)
-import { createClient } from "@libsql/client";
 import { isValidEmail, readJson, sendJson } from "./_lib.js";
 
 const MAX_TICKETS = 200;
@@ -45,7 +47,20 @@ function getClient() {
   }
   clientPromise = (async () => {
     try {
-      const client = createClient(
+      // Dynamic import on purpose: if @libsql/client is not installed
+      // (e.g. package.json was deployed without it) the function must
+      // answer "tickets_not_configured" instead of crashing at import
+      // time — Vercel surfaces an import crash as FUNCTION_INVOCATION_FAILED
+      // and the client would wait forever with no error.
+      const libsql = await import("@libsql/client").catch(function () {
+        console.error("[tickets] @libsql/client is not installed — add it to package.json, reinstall and redeploy");
+        return null;
+      });
+      if (!libsql || typeof libsql.createClient !== "function") {
+        clientPromise = null;
+        return null;
+      }
+      const client = libsql.createClient(
         token ? { url, authToken: token } : { url }
       );
       await client.execute(
