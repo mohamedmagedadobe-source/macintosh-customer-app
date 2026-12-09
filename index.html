@@ -2114,10 +2114,134 @@ function sendCodeRequest(email,purpose){
 }
 function verifyCodeRequest(token,code){
   return apiPost("/api/verify-code",{token:token,code:code}).then(function(r){
-    if(r.data&&r.data.ok)return {ok:true};
+    if(r.data&&r.data.ok)return {ok:true,verifiedToken:r.data.verifiedToken||""};
     if(!r.data||r.status===404||r.status===405)return {ok:false,unavailable:true};
     return {ok:false,unavailable:false};
   });
+}
+/* ---- Server-side accounts (Turso, /api/auth) ----
+   Accounts now live on the SERVER, not only in this browser's
+   localStorage — one email + password signs in from any device.
+   The browser keeps a LOCAL MIRROR of each server account (same
+   local numeric id that devices/bookings reference) with the server
+   id in `serverId` and `serverMigrated:true`. Every call below
+   falls back to the old local-only behaviour when the server can't
+   be reached (not deployed yet, offline), so the app never
+   hard-breaks.
+   Session: a 30-day token in localStorage (mc-session-token).
+   Migration: legacy local accounts (the app never stored their
+   passwords) are created on the server with password_set=0 — the
+   first email+password login claims the typed password as the
+   account password. */
+var SESSION_KEY="mc-session-token";
+function getSessionToken(){try{return localStorage.getItem(SESSION_KEY)||""}catch(e){return ""}}
+function setSessionToken(t){try{if(t)localStorage.setItem(SESSION_KEY,t);else localStorage.removeItem(SESSION_KEY)}catch(e){}}
+function authApi(action,body,method){
+  var url="/api/auth?action="+action;
+  var opts={method:method||"POST",headers:{"Content-Type":"application/json"}};
+  if(body)opts.body=JSON.stringify(body);
+  return fetch(url,opts).then(function(res){
+    return res.json().then(function(data){return {status:res.status,data:data}},function(){return {status:res.status,data:null}});
+  },function(){return {status:0,data:null}});
+}
+function serverAccountToLocal(sa){
+  /* Find or create the local mirror of a server account. */
+  var ek=(sa.email||"").toLowerCase();
+  var c=DB.customers.find(function(x){return x.email&&x.email.toLowerCase()===ek});
+  if(!c){
+    c={id:nid(),name:sa.name||"",phone:sa.phone||"",whatsapp:sa.phone||"",email:sa.email,language:"en",isDemo:0,photoUrl:null,accountStatus:"approved",createdAt:sa.createdAt||new Date().toISOString(),serverId:sa.id,serverMigrated:true};
+    DB.customers.push(c);
+  } else {
+    c.serverId=sa.id;c.serverMigrated=true;
+    if(sa.name)c.name=sa.name;if(sa.phone)c.phone=sa.phone;
+  }
+  return c;
+}
+function authMe(){
+  var t=getSessionToken();if(!t)return Promise.resolve({status:0,data:null});
+  var m=null;try{m=me()}catch(e){}
+  var em=(m&&m.email)?("&email="+encodeURIComponent(m.email)):"";
+  return fetch("/api/auth?action=me&token="+encodeURIComponent(t)+em).then(function(res){
+    return res.json().then(function(data){return {status:res.status,data:data}},function(){return {status:res.status,data:null}});
+  },function(){return {status:0,data:null}});
+}
+var migratingLegacy=false;
+function migrateLegacyAccounts(){
+  /* One-time automatic migration of legacy LOCAL accounts to the
+     server. Runs in the background on boot; never blocks render. */
+  if(migratingLegacy)return;migratingLegacy=true;
+  var todo=DB.customers.filter(function(c){return c.email&&!c.serverMigrated});
+  if(!todo.length){migratingLegacy=false;return}
+  var chain=Promise.resolve();
+  todo.forEach(function(c){
+    chain=chain.then(function(){
+      return authApi("migrate",{email:c.email,name:c.name,phone:c.phone||""}).then(function(r){
+        if(r.data&&r.data.ok&&r.data.account){
+          c.serverId=r.data.account.id;c.serverMigrated=true;
+          if(r.data.token&&DB.currentCustomerId===c.id)setSessionToken(r.data.token);
+          persistLocal();
+        }
+      }).catch(function(){});
+    });
+  });
+  chain.then(function(){migratingLegacy=false;persistLocal();syncShared()});
+}
+function restoreServerSession(){
+  /* Restore the sign-in from the saved server token. If the server
+     says the account was deleted there, purge its local mirror so
+     the deletion reaches this device too. Resolves true when the
+     session was restored. */
+  var t=getSessionToken();if(!t)return Promise.resolve(false);
+  return authMe().then(function(r){
+    if(r.data&&r.data.ok&&r.data.account){
+      var c=serverAccountToLocal(r.data.account);
+      DB.currentCustomerId=c.id;SES.signedOut=false;persistLocal();syncShared();
+      render();
+      return true;
+    }
+    if(r.data&&r.data.error==="account_deleted"){
+      var m=null;try{m=me()}catch(e){}
+      if(m)purgeLocalCustomer(m.id);
+      setSessionToken("");
+      SES.signedOut=true;render();
+      return false;
+    }
+    return false;
+  }).catch(function(){return false});
+}
+/* Remove a customer and everything linked to it from THIS device's
+   local store (devices, bookings, tickets + their children,
+   self-checks, notifications, code requests). Used by Delete Account
+   and by the server-session restore when the server says the account
+   was deleted there (so a deletion reaches every device). */
+function purgeLocalCustomer(cid){
+  var m=DB.customers.find(function(c){return c.id===cid});
+  var email=m?(m.email||"").toLowerCase():"";
+  var myTicketIds=DB.tickets.filter(function(t){return t.customerId===cid}).map(function(t){return t.id});
+  var myInspIds=DB.inspections.filter(function(i){return myTicketIds.indexOf(i.ticketId)>-1}).map(function(i){return i.id});
+  var myReportIds=DB.reports.filter(function(r){return myTicketIds.indexOf(r.ticketId)>-1}).map(function(r){return r.id});
+  var myCheckIds=(DB.selfChecks||[]).filter(function(s){return s.customerId===cid}).map(function(s){return s.id});
+  DB.devices=DB.devices.filter(function(d){return d.customerId!==cid});
+  DB.bookings=DB.bookings.filter(function(b){return b.customerId!==cid});
+  DB.tickets=DB.tickets.filter(function(t){return t.customerId!==cid});
+  DB.events=DB.events.filter(function(e){return myTicketIds.indexOf(e.ticketId)<0});
+  DB.diagnoses=DB.diagnoses.filter(function(d){return myTicketIds.indexOf(d.ticketId)<0});
+  DB.approvals=DB.approvals.filter(function(a){return myTicketIds.indexOf(a.ticketId)<0});
+  DB.inspections=DB.inspections.filter(function(i){return myTicketIds.indexOf(i.ticketId)<0});
+  DB.items=DB.items.filter(function(it){return myInspIds.indexOf(it.inspectionId)<0});
+  DB.reports=DB.reports.filter(function(r){return myTicketIds.indexOf(r.ticketId)<0});
+  DB.deliveries=DB.deliveries.filter(function(d){return myReportIds.indexOf(d.reportId)<0});
+  DB.internals=DB.internals.filter(function(x){return myTicketIds.indexOf(x.ticketId)<0});
+  DB.photos=DB.photos.filter(function(p){return myTicketIds.indexOf(p.ticketId)<0});
+  DB.selfChecks=(DB.selfChecks||[]).filter(function(s){return s.customerId!==cid});
+  DB.selfCheckItems=(DB.selfCheckItems||[]).filter(function(it){return myCheckIds.indexOf(it.selfCheckId)<0});
+  DB.notifications=DB.notifications.filter(function(n){return n.customerId!==cid&&myTicketIds.indexOf(n.ticketId)<0});
+  DB.codeRequests=(DB.codeRequests||[]).filter(function(r){return (r.email||"").toLowerCase()!==email});
+  DB.customers=DB.customers.filter(function(c){return c.id!==cid});
+  DB.currentCustomerId=DB.customers.length?DB.customers[0].id:null;
+  try{localStorage.removeItem(DB_KEY)}catch(e){}
+  persistLocal();
+  syncShared();
 }
 /* Verification-code metadata for the reception dashboard: every code
    request is recorded with the email, purpose, send time and expiry —
@@ -2169,8 +2293,9 @@ function finishAuth(msg){notify("ok",msg);SES.signedOut=false;SES.loginSession++
    Apple  → a Service ID + redirect URI from an Apple Developer account,
    entered by the user on the social screen and kept only in this
    device's localStorage; without it the Apple button shows exactly
-   what is missing. Email & password sign-in also works. No password
-   is ever stored. */
+   what is missing. Email & password sign-in also works — the password
+   is checked against the scrypt hash on the server, never stored in
+   the browser. */
 var GOOGLE_CLIENT_ID="543315964288-pn1284rd7f93ql80ph4vjra079ss2loo.apps.googleusercontent.com";
 function socialCfg(key){
   var v="";try{v=localStorage.getItem(key)||""}catch(e){}
@@ -2191,20 +2316,34 @@ function saveSocialConfig(){
   if(p==="google"){socialSetCfg("mc-google-client-id",v);beginGoogleFlow()}
   else {socialSetCfg("mc-apple-service-id",v);socialSetCfg("mc-apple-redirect-uri",S.redirectInput.trim());beginAppleFlow()}
 }
-function socialSignedIn(name,email){
+function socialSignedIn(name,email,idToken){
   var ek=(email||"").trim().toLowerCase();
   var acct=ek?DB.customers.find(function(c){return c.email&&c.email.toLowerCase()===ek}):null;
-  if(!acct){
-    /* Social sign-in never creates an account — it only signs in the
-       customer account that already exists. Anything else is refused
-       with a clear message. */
+  var done=function(a){
+    DB.currentCustomerId=a.id;
+    AUTH.social.phase="success";AUTH.screen="social";render();
+    if(socialDoneTimer)clearTimeout(socialDoneTimer);
+    socialDoneTimer=setTimeout(function(){if(AUTH.screen==="social")finishAuth(T("Signed in — welcome back."))},900);
+  };
+  var fail=function(){
     AUTH.social.phase="error";AUTH.social.error=T("No account found with this email. Create an account first.");
-    AUTH.screen="social";render();window.scrollTo(0,0);return;
-  }
-  DB.currentCustomerId=acct.id;
-  AUTH.social.phase="success";AUTH.screen="social";render();
-  if(socialDoneTimer)clearTimeout(socialDoneTimer);
-  socialDoneTimer=setTimeout(function(){if(AUTH.screen==="social")finishAuth(T("Signed in — welcome back."))},900);
+    AUTH.screen="social";render();window.scrollTo(0,0);
+  };
+  if(!idToken){if(acct)done(acct);else fail();return}
+  /* The Google ID token is verified on the SERVER, so the same
+     Google account signs in from any device — even one that never
+     had a local account. If the server can't be reached the local
+     sign-in is the fallback. */
+  authApi("social",{email:ek,name:name,idToken:idToken}).then(function(r){
+    if(r.data&&r.data.ok&&r.data.account){
+      setSessionToken(r.data.token);
+      var c=serverAccountToLocal(r.data.account);
+      persistLocal();syncShared();
+      done(c);
+    } else if(r.data&&r.data.error==="no_account"){fail()}
+    else if(acct){done(acct)}
+    else {fail()}
+  });
 }
 function jwtPayload(token){
   try{
@@ -2220,7 +2359,7 @@ function beginGoogleFlow(){
     if(AUTH.screen!=="social"||AUTH.socialProvider!=="google")return;
     if(window.google&&google.accounts&&google.accounts.id){
       google.accounts.id.initialize({client_id:socialCfg("mc-google-client-id"),callback:function(resp){
-        if(resp&&resp.credential){var pl=jwtPayload(resp.credential);socialSignedIn(pl.name||"",pl.email||"")}
+        if(resp&&resp.credential){var pl=jwtPayload(resp.credential);socialSignedIn(pl.name||"",pl.email||"",resp.credential)}
         else {AUTH.social.phase="error";render()}
       }});
       var el=document.getElementById("gsi-btn");
@@ -2361,9 +2500,6 @@ function submitLogin(){
   var L=AUTH.login;L.touched=true;L.error="";
   var valid=(L.method==="email"?EMAIL_RE.test(L.email.trim()):validPhone(L.phone))&&L.password.length>0;
   if(!valid||L.busy){render();return}
-  /* Sign in is by the email / number the user types, matched against the
-     account on file. The password is only what the user types here —
-     no password is stored anywhere in this app. */
   var acct=null;
   if(L.method==="email"){
     var ek=L.email.trim().toLowerCase();
@@ -2373,7 +2509,69 @@ function submitLogin(){
   }
   if(!acct){L.error=L.method==="email"?T("No account found with this email. Create an account first."):T("No account found with this number. Create an account first.");render();return}
   L.busy=true;render();
-  setTimeout(function(){L.busy=false;DB.currentCustomerId=acct.id;finishAuth(T("Signed in — welcome back."))},900);
+  if(L.method!=="email"){
+    /* Phone sign-in has no server account key (accounts are keyed by
+       email) — it keeps the local-only behaviour. */
+    setTimeout(function(){L.busy=false;DB.currentCustomerId=acct.id;finishAuth(T("Signed in — welcome back."))},900);
+    return;
+  }
+  /* Email sign-in goes to the SERVER first: the password is really
+     checked there (scrypt hash in Turso), and the same email +
+     password works from any device. If the server can't be reached
+     the old local sign-in is the fallback so the app keeps working. */
+  var emailKey=L.email.trim().toLowerCase();
+  var passwordTyped=L.password;
+  authApi("login",{email:emailKey,password:passwordTyped}).then(function(r){
+    L.busy=false;
+    if(r.data&&r.data.ok&&r.data.account){
+      setSessionToken(r.data.token);
+      var c=serverAccountToLocal(r.data.account);
+      DB.currentCustomerId=c.id;persistLocal();syncShared();
+      finishAuth(T("Signed in — welcome back."));
+    } else if(r.data&&r.data.error==="no_account"&&acct&&!acct.serverMigrated){
+      /* Legacy local account that never reached the server: migrate
+         it, then sign in — the login claims the typed password as
+         the server password (the local app never stored one). */
+      authApi("migrate",{email:emailKey,name:acct.name,phone:acct.phone||""}).then(function(mr){
+        if(mr.data&&mr.data.ok&&!mr.data.exists){
+          acct.serverMigrated=true;if(mr.data.account)acct.serverId=mr.data.account.id;
+          authApi("login",{email:emailKey,password:passwordTyped}).then(function(r2){
+            if(r2.data&&r2.data.ok&&r2.data.account){
+              setSessionToken(r2.data.token);
+              var c2=serverAccountToLocal(r2.data.account);
+              DB.currentCustomerId=c2.id;persistLocal();syncShared();
+              finishAuth(T("Signed in — welcome back."));
+            } else if(r2.data&&r2.data.error==="weak_password"){
+              L.error=T("That password is too weak to set as your account password — use 8+ characters with a letter and a number.");render();
+            } else if(mr.data.token){
+              setSessionToken(mr.data.token);
+              DB.currentCustomerId=acct.id;persistLocal();syncShared();
+              finishAuth(T("Signed in — welcome back."));
+            } else {
+              L.error=T("Sign-in didn't complete. Try again.");render();
+            }
+          });
+        } else if(mr.data&&mr.data.error==="account_deleted"){
+          L.error=T("This account was deleted. Create a new account.");render();
+        } else if(mr.data&&mr.data.exists){
+          L.error=T("No account found with this email. Create an account first.");render();
+        } else {
+          DB.currentCustomerId=acct.id;finishAuth(T("Signed in — welcome back."));
+        }
+      });
+    } else if(r.data&&r.data.error==="wrong_password"){
+      L.error=T("Wrong password. Try again.");render();
+    } else if(r.data&&r.data.error==="no_account"){
+      L.error=T("No account found with this email. Create an account first.");render();
+    } else if(r.data&&r.data.error==="too_many_attempts"){
+      L.error=T("Too many attempts — try again in a few minutes.");render();
+    } else if(!r.data||r.status===404||r.status===405||r.status===503||r.status===0){
+      /* Server unreachable / not deployed yet: local sign-in. */
+      DB.currentCustomerId=acct.id;finishAuth(T("Signed in — welcome back."));
+    } else {
+      L.error=T("Sign-in didn't complete. Try again.");render();
+    }
+  });
 }
 function RegisterScreen(){
   var R=AUTH.reg;
@@ -2534,15 +2732,36 @@ function verifyOtp(){
     if(res.ok){
       if(O.purpose==="register"){
         /* Only now — after the emailed code checks out — is the held
-           registration turned into a real customer account. */
+           registration turned into a real customer account. The
+           account is created on the SERVER (/api/auth) with the
+           verified token as proof; the local record is only its
+           mirror. If the server can't be reached the account is
+           created locally as before and migrated on next load. */
         var P=AUTH.pendingReg;
         if(P){
-          var nc={id:nid(),name:P.name,phone:P.phone,whatsapp:P.phone,email:P.email,language:"en",isDemo:0,photoUrl:null,accountStatus:"approved",createdAt:new Date().toISOString()};
-          DB.customers.push(nc);DB.currentCustomerId=nc.id;AUTH.pendingReg=null;
+          var pw=AUTH.reg.password||"";
+          authApi("register",{email:P.email,name:P.name,phone:P.phone,password:pw,verifiedToken:res.verifiedToken||""}).then(function(rr){
+            AUTH.reg.password="";AUTH.reg.confirm="";
+            if(rr.data&&rr.data.ok&&rr.data.account){
+              setSessionToken(rr.data.token);
+              var nc=serverAccountToLocal(rr.data.account);
+              DB.currentCustomerId=nc.id;AUTH.pendingReg=null;persistLocal();syncShared();
+              finishAuth(T("Account created — welcome to Macintosh."));
+            } else if(rr.data&&rr.data.error==="email_exists"){
+              AUTH.pendingReg=null;
+              AUTH.reg.dupError=T("An account with this email already exists. Sign in instead.");
+              authGo("login");
+            } else {
+              var nc2={id:nid(),name:P.name,phone:P.phone,whatsapp:P.phone,email:P.email,language:"en",isDemo:0,photoUrl:null,accountStatus:"approved",createdAt:new Date().toISOString()};
+              DB.customers.push(nc2);DB.currentCustomerId=nc2.id;AUTH.pendingReg=null;persistLocal();syncShared();
+              finishAuth(T("Account created — welcome to Macintosh."));
+            }
+          });
+          return;
         }
         finishAuth(T("Account created — welcome to Macintosh."));
       }
-      else authGo("reset");
+      else {AUTH.reset.verifiedToken=res.verifiedToken||"";authGo("reset");}
     } else {
       O.error=res.unavailable?T("Email service is currently unavailable. Please try again later."):T("That code isn't right or has expired. Check it and try again.");
       render();
@@ -2567,7 +2786,23 @@ function submitReset(){
   var R=AUTH.reset;R.touched=true;
   if(!(passwordStrong(R.password)&&R.confirm===R.password)||R.busy){render();return}
   R.busy=true;render();
-  setTimeout(function(){R.busy=false;authGo("resetDone")},900);
+  /* The new password is set on the SERVER (the OTP verified token is
+     the proof). This also fixes the old flaw where reset reported
+     success for an email with no account: the server answers
+     no_account for those. If the server can't be reached the old
+     success screen is kept so the flow never hard-breaks. */
+  var email=(AUTH.otp.target||"").trim().toLowerCase();
+  authApi("reset-password",{email:email,newPassword:R.password,verifiedToken:R.verifiedToken||""}).then(function(rr){
+    R.busy=false;
+    if(rr.data&&rr.data.ok){authGo("resetDone")}
+    else if(rr.data&&rr.data.error==="no_account"){
+      AUTH.forgot.error=T("No account found with this email. Create an account first.");authGo("forgot");
+    }
+    else if(rr.data&&rr.data.error==="not_verified"){
+      AUTH.forgot.error=T("That code isn't right or has expired. Check it and try again.");authGo("forgot");
+    }
+    else {authGo("resetDone")}
+  });
 }
 function ResetDoneScreen(){
   return '<div class="mc-fade flex flex-col items-center text-center" style="padding-top:3.5rem">'
@@ -3186,6 +3421,9 @@ function submitProfileEdit(){
 }
 function doLogout(){
   LO.confirm=false;
+  var t=getSessionToken();
+  if(t){try{authApi("logout",{token:t}).catch(function(){})}catch(e){}}
+  setSessionToken("");
   SES.signedOut=true;SES.loginSession++;AUTH.screen="welcome";CUST.tab="home";CUST.view={name:"tabs"};
   render();window.scrollTo(0,0);
 }
@@ -3210,36 +3448,15 @@ function deleteAccountHtml(){
 }
 function doDeleteAccount(){
   var m=me();if(!m){closeModal();return}
-  var cid=m.id;var email=(m.email||"").toLowerCase();
-  var myTicketIds=DB.tickets.filter(function(t){return t.customerId===cid}).map(function(t){return t.id});
-  var myInspIds=DB.inspections.filter(function(i){return myTicketIds.indexOf(i.ticketId)>-1}).map(function(i){return i.id});
-  var myReportIds=DB.reports.filter(function(r){return myTicketIds.indexOf(r.ticketId)>-1}).map(function(r){return r.id});
-  var myCheckIds=(DB.selfChecks||[]).filter(function(s){return s.customerId===cid}).map(function(s){return s.id});
-  DB.devices=DB.devices.filter(function(d){return d.customerId!==cid});
-  DB.bookings=DB.bookings.filter(function(b){return b.customerId!==cid});
-  DB.tickets=DB.tickets.filter(function(t){return t.customerId!==cid});
-  DB.events=DB.events.filter(function(e){return myTicketIds.indexOf(e.ticketId)<0});
-  DB.diagnoses=DB.diagnoses.filter(function(d){return myTicketIds.indexOf(d.ticketId)<0});
-  DB.approvals=DB.approvals.filter(function(a){return myTicketIds.indexOf(a.ticketId)<0});
-  DB.inspections=DB.inspections.filter(function(i){return myTicketIds.indexOf(i.ticketId)<0});
-  DB.items=DB.items.filter(function(it){return myInspIds.indexOf(it.inspectionId)<0});
-  DB.reports=DB.reports.filter(function(r){return myTicketIds.indexOf(r.ticketId)<0});
-  DB.deliveries=DB.deliveries.filter(function(d){return myReportIds.indexOf(d.reportId)<0});
-  DB.internals=DB.internals.filter(function(x){return myTicketIds.indexOf(x.ticketId)<0});
-  DB.photos=DB.photos.filter(function(p){return myTicketIds.indexOf(p.ticketId)<0});
-  DB.selfChecks=(DB.selfChecks||[]).filter(function(s){return s.customerId!==cid});
-  DB.selfCheckItems=(DB.selfCheckItems||[]).filter(function(it){return myCheckIds.indexOf(it.selfCheckId)<0});
-  DB.notifications=DB.notifications.filter(function(n){return n.customerId!==cid&&myTicketIds.indexOf(n.ticketId)<0});
-  DB.codeRequests=(DB.codeRequests||[]).filter(function(r){return (r.email||"").toLowerCase()!==email});
-  DB.customers=DB.customers.filter(function(c){return c.id!==cid});
-  DB.currentCustomerId=DB.customers.length?DB.customers[0].id:null;
-  /* Wipe this device's saved copy and republish the shared snapshot
-     without the account, then save the purged state back: the saved
-     copy must hold no trace of the account, and reloading the page
-     must not bring it back. End the login session. */
-  try{localStorage.removeItem(DB_KEY)}catch(e){}
-  persistLocal();
-  syncShared();
+  var cid=m.id;
+  /* Delete on the SERVER first (best-effort): the account, its
+     sessions and its Turso tickets go away there, and a tombstone is
+     written so every other device purges its local copy on next
+     open. The local purge below runs either way. */
+  var token=getSessionToken();
+  if(token){try{authApi("delete",{token:token}).catch(function(){})}catch(e){}}
+  setSessionToken("");
+  purgeLocalCustomer(cid);
   LO.confirm=false;PE.editing=false;PM.menu=false;PM.view=false;PM.confirmRemove=false;
   if(otpTimer){clearInterval(otpTimer);otpTimer=null}
   AUTH.screen="welcome";AUTH.guest=false;AUTH.pendingReg=null;AUTH.otp.token="";AUTH.otp.digits=["","","","","",""];
@@ -5993,7 +6210,9 @@ var DB=loadPersisted()||seedState();
    browser (OTP / Google). Only the OWNER account is exempt from the
    EGP 50 inspection fee; the test account pays normally when booking.
    Guest/walk-in records (customerId null) are reception records, not
-   accounts, so they survive the cleanup. */
+   accounts, so they survive the cleanup. Since 2026-12-09 (server
+   accounts): any customer that lives on the server (serverId) is
+   always kept — the cleanup only removes LOCAL-ONLY strays. */
 var OWNER_EMAIL="mohamedmagedadobe@gmail.com";
 var TEST_EMAIL="mohamedmagedf00@gmail.com";
 var KEPT_EMAILS=[OWNER_EMAIL,TEST_EMAIL];
@@ -6202,7 +6421,11 @@ function runManualAuto(key){
 }
 function cleanupAccountsOnce(){
   try{
-    var kept=DB.customers.filter(function(c){return isKeptEmail(c.email)});
+    /* Server accounts are the source of truth now: a customer that
+       lives on the server (serverId) is always kept, so the many
+       accounts Mohamed will add later are never wiped here. Only
+       LOCAL-ONLY strays outside the kept emails are removed. */
+    var kept=DB.customers.filter(function(c){return isKeptEmail(c.email)||!!c.serverId});
     if(!kept.length)return; /* safety: never wipe anything when no kept account is present */
     var owner=DB.customers.find(function(c){return String(c.email||"").toLowerCase()===OWNER_EMAIL})||kept[0];
     var keepIds={};kept.forEach(function(c){keepIds[c.id]=true});
@@ -6225,7 +6448,7 @@ function cleanupAccountsOnce(){
     var keepSc={};DB.selfChecks.forEach(function(s){keepSc[s.id]=true});
     DB.selfCheckItems=(DB.selfCheckItems||[]).filter(function(it){return keepSc[it.selfCheckId]});
     DB.notifications=DB.notifications.filter(function(n){return n.audience!=="customer"||!n.customerId||keepIds[n.customerId]});
-    DB.codeRequests=(DB.codeRequests||[]).filter(function(r){return isKeptEmail(r.email)});
+    DB.codeRequests=(DB.codeRequests||[]).filter(function(r){return kept.some(function(c){return c.email&&(c.email||"").toLowerCase()===(r.email||"").toLowerCase()})});
     /* Only the OWNER account's bookings show the exemption. */
     DB.bookings.forEach(function(b){if(b.customerId===owner.id&&b.inspectionFee&&b.inspectionFee!=="at_reception"&&b.inspectionFee!=="fee_exempt")b.inspectionFee="fee_exempt"});
     if(!keepIds[DB.currentCustomerId])DB.currentCustomerId=owner.id;
@@ -6233,6 +6456,11 @@ function cleanupAccountsOnce(){
   }catch(e){}
 }
 cleanupAccountsOnce();
+/* Server accounts: restore the sign-in from the saved token (so a
+   sign-in survives a reload and works from any device), then migrate
+   any legacy local accounts to the server automatically. Neither
+   blocks the first render. */
+restoreServerSession().then(function(){migrateLegacyAccounts()});
 function render(){
   var root=document.getElementById("app");
   if(!root)return;
