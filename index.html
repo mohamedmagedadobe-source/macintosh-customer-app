@@ -649,6 +649,8 @@ var AR = {
   "Permission denied — allow microphone access and retry": "الإذن مرفوض — اسمح بالمايك وحاول تاني",
   "No camera found": "مفيش كاميرا في الجهاز",
   "Sound detected — mic is live": "الصوت اتسمع — المايك شغال",
+  "Loopback tone detected — mic is live": "نغمة الاختبار اتسمعت في المايك — المايك شغال",
+  "Testing the mic by itself — the app plays a tone and listens for it": "بيختبر المايك لوحده — الأبلكيشن بيشغّل نغمة ويسمعها من المايك",
   "Battery info isn't available in this browser.": "معلومات البطارية مش متاحة في المتصفح ده.",
   "Storage info isn't available in this browser.": "معلومات التخزين مش متاحة في المتصفح ده.",
   "Browser storage estimate": "مساحة المتصفح التقديرية",
@@ -3960,10 +3962,15 @@ function scStartSteps(){SC.phase="steps";SC.stepIdx=0;SC.results={};render();win
    count, cannot confirm you actually heard the tone, and cannot see
    dead pixels by itself — the full deep diagnostics (cycles, health,
    temperature, RAM) live in the native app (system_profiler / ioreg).
-   Storage: the browser estimate is NOT the disk size; the real used
-   space is measured by walking a folder the user picks (File System
-   Access), and the true total/free disk size still needs the native
-   app (FileManager). */
+   Storage: the browser estimate is NOT the disk size; the auto check
+   completes on the estimate alone (green, honestly labelled), and the
+   real used space can be measured optionally by walking a folder the
+   user picks (File System Access). The true total/free disk size still
+   needs the native app (FileManager).
+   Mic: LOOPBACK — the app plays its own 880 Hz tone and listens for it,
+   so no human has to speak. Camera: live frames + good brightness /
+   sharpness = green; motion is info only, not a gate. The whole auto
+   test + send completes with zero human steps. */
 function autoCheckDef(key){return {key:key,label:key,status:"pending",detail:""}}
 function scStartAuto(){
   SC.phase="autotest";
@@ -3981,12 +3988,12 @@ function autoRowHtml(c){
   var h='<div id="auto-row-'+c.key+'" class="flex items-start justify-between gap-3" style="padding:.875rem 0;border-bottom:1px solid var(--color-line)"><span class="min-w-0 flex-1"><span class="block text-sm font-semibold text-fog">'+esc(T(c.label))+' <span class="text-xs text-mute">· '+T("Automatic")+'</span></span>'
     +'<span id="auto-detail-'+c.key+'" class="block text-xs text-dim2" style="margin-top:.125rem">'+esc(c.detail||(c.status==="pending"?T("Testing…"):""))+'</span>';
   if(c.key==="camera"&&SC.auto&&SC.auto.running)h+='<video id="auto-cam" autoplay playsinline muted style="width:100%;height:180px;object-fit:cover;border-radius:12px;background:#000;margin-top:.5rem"></video>';
-  if(c.key==="mic"&&SC.auto&&SC.auto.running)h+='<div style="margin-top:.5rem;height:12px;border-radius:999px;background:var(--color-elev);overflow:hidden"><div id="auto-mic-bar" style="height:100%;width:0%;background:var(--color-brand)"></div></div><p class="text-xs text-dim2" style="margin-top:.375rem">'+T("Speak now — the level meter should move")+'</p>';
+  if(c.key==="mic"&&SC.auto&&SC.auto.running)h+='<div style="margin-top:.5rem;height:12px;border-radius:999px;background:var(--color-elev);overflow:hidden"><div id="auto-mic-bar" style="height:100%;width:0%;background:var(--color-brand)"></div></div><p class="text-xs text-dim2" style="margin-top:.375rem">'+T("Testing the mic by itself — the app plays a tone and listens for it")+'</p>';
   if(c.key==="screen")h+='<div class="flex" style="gap:.25rem;margin-top:.5rem">'+["#ff3b30","#34c759","#0a84ff","#ffffff","#000000"].map(function(col){return '<span style="flex:1;height:34px;border-radius:8px;border:1px solid var(--color-line);background:'+col+'"></span>'}).join("")+'</div><p class="text-xs text-dim2" style="margin-top:.375rem">'+T("Check the panels with your eyes for dead pixels or lines.")+'</p>';
   h+='</span><span class="flex flex-col items-end" style="gap:.375rem">'+autoDotHtml(c);
   if(c.status==="unknown")h+=GhostBtn(T("Retry"),{onclick:"retryAutoCheck('"+c.key+"')"});
   if(c.key==="speaker"&&c.status==="ok")h+=GhostBtn(T("I didn't hear it"),{onclick:"autoMarkIssue('speaker','tone')"});
-  if(c.key==="storage"&&c.status==="unknown"&&window.showDirectoryPicker)h+=GhostBtn(T("Grant storage access"),{onclick:"grantStorageAccess()"});
+  if(c.key==="storage"&&window.showDirectoryPicker)h+=GhostBtn(T("Grant storage access"),{onclick:"grantStorageAccess()"});
   if(c.status==="ok"&&c.key!=="speaker")h+=GhostBtn(T("Report a problem"),{onclick:"autoMarkIssue('"+c.key+"','manual')"});
   h+='</span></div>';
   return h;
@@ -4002,7 +4009,10 @@ function scAutoTest(){
     h+='<p class="text-xs text-dim2" style="margin-top:.75rem">'+T("Battery health %, cycle count and temperature aren't measurable from the browser — they're measured in the native app.")+'</p>'
       +'<div style="margin-top:1rem">'+Field(T("Manual notes (scratches / cracks / damage)"),'<textarea aria-label="'+esc(T("Manual notes (scratches / cracks / damage)"))+'" rows="2" class="inp" style="resize:none" placeholder="'+esc(T("Anything reception should know?"))+'" oninput="SC.manualNotes=this.value">'+esc(SC.manualNotes||"")+'</textarea>')+'</div>'
       +'<label class="flex items-center gap-2 text-sm text-dim2" style="gap:.625rem;cursor:pointer;margin-top:.75rem"><input type="checkbox" '+(SC.hasDamage?"checked":"")+' onchange="SC.hasDamage=this.checked" class="tgl" />'+T("There's visible damage (scratches / cracks)")+'</label>'
-      +'<div class="flex gap-2" style="margin-top:1.5rem">'+GhostBtn(T("Re-run all"),{cls:"flex-1",onclick:"runAutoTest()"})+PrimaryBtn(T("Continue to manual checks"),{cls:"flex-1",onclick:"SC.phase='manual';SC.fromManual=true;render();window.scrollTo(0,0)"})+'</div>';
+      +'<div class="flex gap-2" style="margin-top:1.5rem">'+GhostBtn(T("Re-run all"),{cls:"flex-1",onclick:"runAutoTest()"})+PrimaryBtn(T("Continue to manual checks"),{cls:"flex-1",onclick:"SC.phase='manual';SC.fromManual=true;render();window.scrollTo(0,0)"})+'</div>'
+      /* Direct send: the auto test + send must complete end-to-end with no
+         human steps — the manual checks are optional, not a gate. */
+      +'<div style="margin-top:.75rem">'+PrimaryBtn(T("Send to Reception"),{cls:"w-full",onclick:"SC.phase='summary';render();window.scrollTo(0,0)"})+'</div>';
   }
   h+='</div>';
   return h;
@@ -4069,12 +4079,13 @@ function autoBatteryCheck(){
 }
 /* Storage, honest version: navigator.storage.estimate() returns the
    BROWSER's origin quota — NOT the device disk size. On Mohamed's Mac it
-   showed "10.0 GB free / 10 GB", which is misleading. So the auto check
-   reports the estimate labelled as an estimate (yellow) and offers a real
-   measurement: the app asks for File System Access (the user picks the
-   disk/folder) and walks it to measure the used space it can actually see.
-   If the total disk size still can't be determined after access, it stays
-   yellow and says exactly what was measured and what wasn't. */
+   showed "10.0 GB free / 10 GB", which is misleading. The auto check now
+   completes on the estimate alone (green) with the honest label "browser
+   storage estimate" — it never blocks the test or the send. "Grant storage
+   access" stays as an OPTIONAL extra: the app asks for File System Access
+   (the user picks the disk/folder) and walks it to measure the real used
+   space it can see. The true total/free disk size still needs the native
+   app (FileManager). */
 function fmtGB1(bytes){return (bytes/1073741824).toFixed(1)}
 function autoStorageCheck(){
   if(!navigator.storage||!navigator.storage.estimate)return Promise.resolve({status:"unknown",detail:T("Storage info isn't available in this browser.")});
@@ -4082,7 +4093,7 @@ function autoStorageCheck(){
     if(!est.quota)return {status:"unknown",detail:T("Storage info isn't available in this browser.")};
     var free=((est.quota-(est.usage||0))/1073741824).toFixed(1);
     if(SC&&SC.auto)SC.auto.storageEstimate={freeGB:free,usedGB:((est.usage||0)/1073741824).toFixed(1)};
-    return {status:"unknown",detail:T("Browser storage estimate")+": "+free+" GB "+T("free")+" · "+T("Grant storage access")+" — "+T("Choose the disk to measure its used space")};
+    return {status:"ok",detail:T("Browser storage estimate")+": "+free+" GB "+T("free")+" · "+T("Total disk size isn't available from the browser")};
   }).catch(function(){return {status:"unknown",detail:T("Storage info isn't available in this browser.")}});
 }
 /* Walk a user-picked directory and sum real file sizes. Bounded so a
@@ -4112,10 +4123,13 @@ function measureDirUsage(root){
   return walk(root).then(function(){return {bytes:total,files:files,partial:partial,name:root.name||""}});
 }
 /* File System Access flow (user gesture): the user picks the disk/folder,
-   we measure what we can actually see and show the real numbers. The
-   total disk size is NOT exposed by any browser API, so after access the
-   row stays yellow and says exactly what was measured vs what is missing.
-   Works from the auto-test row and from the manual storage widget. */
+   we measure what we can actually see and show the real numbers. OPTIONAL
+   only — the auto storage check already completes on the browser estimate,
+   so this never blocks the test or the send. After a successful measure the
+   row goes green with the real numbers. The total disk size is NOT exposed
+   by any browser API, so the detail keeps saying what was measured vs what
+   is missing. Works from the auto-test row and from the manual storage
+   widget. */
 function grantStorageAccess(){
   if(!window.showDirectoryPicker){
     var c0=SC.auto&&SC.auto.checks?SC.auto.checks.find(function(x){return x.key==="storage"}):null;
@@ -4129,7 +4143,7 @@ function grantStorageAccess(){
   }).then(function(m){
     SC.storageMeasured=m;
     var det=T("Measured in the folder you picked")+": "+fmtGB1(m.bytes)+" GB "+T("used")+" · "+m.files+" "+T("files")+(m.partial?" · "+T("partial scan"):"")+" · "+T("Total disk size isn't available from the browser");
-    if(c){c.status="unknown";c.detail=det}
+    if(c){c.status="ok";c.detail=det}
     render();
   }).catch(function(err){
     var det=(err&&err.name==="AbortError")?T("Storage access not granted — pick the disk to measure it"):T("Couldn't read the folder you picked");
@@ -4213,7 +4227,9 @@ function autoCameraCheck(){
         var det=v.videoWidth+"×"+v.videoHeight;
         var det2=T("Brightness")+" "+best.brightness+" · "+T("Sharpness")+" "+best.sharpness+" · "+(best.motion>3?T("Motion detected"):T("No motion"))+" · "+det;
         if(best.brightness<20)return {status:"unknown",detail:T("Too dark to judge — add light and retry")+" · "+det2,retryable:true};
-        if(best.motion<=3)return {status:"unknown",detail:T("No movement — move in front of the camera and retry")+" · "+det2};
+        /* Motion is info only, NOT a gate: a working camera on a still
+           scene (brightness 118, sharpness 45.4 on Mohamed's Mac) must go
+           green — nobody has to wave at the camera for the test to pass. */
         if(best.sharpness<10)return {status:"unknown",detail:T("Picture is too blurry to judge")+" · "+det2};
         return {status:"ok",detail:T("Detection passed")+" · "+det2};
       };
@@ -4258,16 +4274,37 @@ function autoCameraCheck(){
     return {status:"unknown",detail:T("Camera isn't available on this device.")};
   });
 }
+/* Mic LOOPBACK test (no human needed): the app plays its own known 880 Hz
+   tone from the speakers while the mic listens, and checks the frequency
+   spectrum for energy at 880 Hz. If the mic hears the tone, the mic is
+   live (green) — nobody has to speak. Human speech still counts too (the
+   level meter), it just isn't required anymore.
+   IMPORTANT: echo cancellation is disabled for this capture
+   (echoCancellation/noiseSuppression/autoGainControl: false) — otherwise
+   the browser's AEC would treat the speaker tone as echo and cancel it
+   from the mic signal before we can measure it. Falls back to a plain
+   {audio:true} capture if the raw constraints are rejected. */
 function autoMicCheck(){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)return Promise.resolve({status:"unknown",detail:T("Microphone isn't available on this device.")});
-  return navigator.mediaDevices.getUserMedia({audio:true}).then(function(s){
+  var getMic=function(){
+    return navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}}).catch(function(){
+      return navigator.mediaDevices.getUserMedia({audio:true});
+    });
+  };
+  return getMic().then(function(s){
     SC.auto.streams.push(s);
     return new Promise(function(resolve){
-      var peak=0;var stopped=false;
+      var stopped=false;
       try{
         var Ctx=window.AudioContext||window.webkitAudioContext;var ctx=new Ctx();
-        var src=ctx.createMediaStreamSource(s);var an=ctx.createAnalyser();an.fftSize=256;src.connect(an);
+        var src=ctx.createMediaStreamSource(s);var an=ctx.createAnalyser();an.fftSize=2048;src.connect(an);
         var data=new Uint8Array(an.frequencyBinCount);
+        /* 880 Hz tone band vs the rest of the spectrum. Bin width =
+           sampleRate/fftSize (~23 Hz at 48 kHz), so 820–960 Hz covers
+           the tone with margin. */
+        var binHz=(ctx.sampleRate||48000)/an.fftSize;
+        var lo=Math.max(1,Math.floor(820/binHz)),hi=Math.min(an.frequencyBinCount-1,Math.ceil(960/binHz));
+        var peak=0,toneDetected=false,tonePeak=0;
         var t0=Date.now();
         var loop=function(){
           if(stopped)return;
@@ -4275,11 +4312,21 @@ function autoMicCheck(){
           var sum=0;for(var i=0;i<data.length;i++)sum+=data[i];
           var pct=Math.min(100,Math.round(sum/data.length*2.2));
           if(pct>peak)peak=pct;
+          var band=0,bandN=0,rest=0,restN=0;
+          for(var j=1;j<data.length;j++){if(j>=lo&&j<=hi){band+=data[j];bandN++}else{rest+=data[j];restN++}}
+          var bandAvg=bandN?band/bandN:0,restAvg=restN?rest/restN:0;
+          if(bandAvg>tonePeak)tonePeak=bandAvg;
+          if(bandAvg>50&&bandAvg>restAvg*2.5)toneDetected=true;
           var bar=document.getElementById("auto-mic-bar");if(bar)bar.style.width=pct+"%";
-          if(Date.now()-t0<4000)requestAnimationFrame(loop);
-          else{stopped=true;try{ctx.close()}catch(e){}resolve(peak>8?{status:"ok",detail:T("Sound detected — mic is live")}:{status:"unknown",detail:T("No sound detected — speak and retry")})}
+          if(Date.now()-t0<4500)requestAnimationFrame(loop);
+          else{stopped=true;try{ctx.close()}catch(e){}
+            if(toneDetected)resolve({status:"ok",detail:T("Loopback tone detected — mic is live")+" · 880 Hz"});
+            else if(peak>8)resolve({status:"ok",detail:T("Sound detected — mic is live")});
+            else resolve({status:"unknown",detail:T("No sound detected — speak and retry")})}
         };
-        loop();
+        /* Play the known tone WHILE the mic listens (fire and forget). */
+        try{playLoudTone()}catch(e){}
+        if(ctx.state==="suspended"){ctx.resume().then(loop).catch(function(){loop()})}else loop();
       }catch(e){resolve({status:"unknown",detail:T("Couldn't determine")})}
       setTimeout(function(){if(!stopped){stopped=true;resolve({status:"unknown",detail:T("No sound detected — speak and retry")})}},6000);
     });
