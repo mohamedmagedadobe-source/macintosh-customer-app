@@ -2166,25 +2166,52 @@ function authMe(){
   },function(){return {status:0,data:null}});
 }
 var migratingLegacy=false;
+function migrateResults(r){
+  /* Normalise a migrate response (batch or legacy single shape)
+     into [{email,status,account,token}] — or null when the server
+     did not answer at all (network down / not deployed / 503).
+     Callers must treat null as "nothing decided yet, retry later"
+     and NEVER mark an account migrated on it. */
+  if(!r||!r.data)return null;
+  if(Array.isArray(r.data.results))return r.data.results;
+  if(r.data.ok&&r.data.account){
+    var em=r.data.account.email||"";
+    if(r.data.migrated)return [{email:em,status:"migrated",account:r.data.account,token:r.data.token||""}];
+    if(r.data.exists)return [{email:em,status:"exists",account:r.data.account}];
+  }
+  return null;
+}
 function migrateLegacyAccounts(){
   /* One-time automatic migration of legacy LOCAL accounts to the
-     server. Runs in the background on boot; never blocks render. */
+     server — ONE batch request for every pending account. The
+     server answers per account (migrated / exists / failed), and
+     ONLY migrated/exists accounts get serverMigrated=true: a
+     failed account keeps the flag false and is retried on the next
+     boot or the next sign-in. Runs in the background on boot;
+     never blocks render. */
   if(migratingLegacy)return;migratingLegacy=true;
   var todo=DB.customers.filter(function(c){return c.email&&!c.serverMigrated});
   if(!todo.length){migratingLegacy=false;return}
-  var chain=Promise.resolve();
-  todo.forEach(function(c){
-    chain=chain.then(function(){
-      return authApi("migrate",{email:c.email,name:c.name,phone:c.phone||""}).then(function(r){
-        if(r.data&&r.data.ok&&r.data.account){
-          c.serverId=r.data.account.id;c.serverMigrated=true;
-          if(r.data.token&&DB.currentCustomerId===c.id)setSessionToken(r.data.token);
-          persistLocal();
+  authApi("migrate",{accounts:todo.map(function(c){return {email:c.email,name:c.name,phone:c.phone||""}})})
+    .then(function(r){
+      migratingLegacy=false;
+      var results=migrateResults(r);
+      if(!results)return; /* server did not answer: retry next boot */
+      results.forEach(function(res){
+        var c=todo.find(function(x){return x.email&&x.email.toLowerCase()===String(res.email||"").toLowerCase()});
+        if(!c)return;
+        if(res.status==="migrated"||res.status==="exists"){
+          if(res.account)c.serverId=res.account.id;
+          c.serverMigrated=true;
+          if(res.token&&DB.currentCustomerId===c.id)setSessionToken(res.token);
         }
-      }).catch(function(){});
-    });
-  });
-  chain.then(function(){migratingLegacy=false;persistLocal();syncShared()});
+        /* "failed" deliberately leaves serverMigrated=false so the
+           account is retried on the next boot or sign-in — it is
+           never recorded as migrated when it did not move. */
+      });
+      persistLocal();syncShared();
+    })
+    .catch(function(){migratingLegacy=false;});
 }
 function restoreServerSession(){
   /* Restore the sign-in from the saved server token. If the server
@@ -2340,6 +2367,19 @@ function socialSignedIn(name,email,idToken){
       var c=serverAccountToLocal(r.data.account);
       persistLocal();syncShared();
       done(c);
+    } else if(r.data&&r.data.error==="no_account"&&acct&&!acct.serverMigrated){
+      /* Same as email sign-in: a legacy local account that never
+         reached the server is migrated first, then the Google
+         sign-in is retried. The retry cannot loop: the flag is set
+         above, so a second no_account falls through to fail(). */
+      authApi("migrate",{accounts:[{email:ek,name:acct.name,phone:acct.phone||""}]}).then(function(mr){
+        var res=(migrateResults(mr)||[])[0];
+        if(!res){done(acct);return;} /* server unreachable: local sign-in */
+        if(res.status==="migrated"||res.status==="exists"){
+          acct.serverMigrated=true;if(res.account)acct.serverId=res.account.id;
+          socialSignedIn(name,email,idToken);
+        } else {fail();}
+      });
     } else if(r.data&&r.data.error==="no_account"){fail()}
     else if(acct){done(acct)}
     else {fail()}
@@ -2530,11 +2570,22 @@ function submitLogin(){
       finishAuth(T("Signed in — welcome back."));
     } else if(r.data&&r.data.error==="no_account"&&acct&&!acct.serverMigrated){
       /* Legacy local account that never reached the server: migrate
-         it, then sign in — the login claims the typed password as
-         the server password (the local app never stored one). */
-      authApi("migrate",{email:emailKey,name:acct.name,phone:acct.phone||""}).then(function(mr){
-        if(mr.data&&mr.data.ok&&!mr.data.exists){
-          acct.serverMigrated=true;if(mr.data.account)acct.serverId=mr.data.account.id;
+         it FIRST, then sign in — the login claims the typed password
+         as the server password (the local app never stored one).
+         The flag is set ONLY when the server says the account is
+         really there (migrated or exists — "exists" means another
+         device/tab moved it first, so the sign-in is simply
+         retried, never answered with "no account"). A failed
+         migration is never silently treated as a local sign-in. */
+      authApi("migrate",{accounts:[{email:emailKey,name:acct.name,phone:acct.phone||""}]}).then(function(mr){
+        var res=(migrateResults(mr)||[])[0];
+        if(!res){
+          /* Server unreachable / not deployed: local sign-in, as before. */
+          DB.currentCustomerId=acct.id;finishAuth(T("Signed in — welcome back."));
+          return;
+        }
+        if(res.status==="migrated"||res.status==="exists"){
+          acct.serverMigrated=true;if(res.account)acct.serverId=res.account.id;
           authApi("login",{email:emailKey,password:passwordTyped}).then(function(r2){
             if(r2.data&&r2.data.ok&&r2.data.account){
               setSessionToken(r2.data.token);
@@ -2543,20 +2594,21 @@ function submitLogin(){
               finishAuth(T("Signed in — welcome back."));
             } else if(r2.data&&r2.data.error==="weak_password"){
               L.error=T("That password is too weak to set as your account password — use 8+ characters with a letter and a number.");render();
-            } else if(mr.data.token){
-              setSessionToken(mr.data.token);
+            } else if(res.token){
+              setSessionToken(res.token);
               DB.currentCustomerId=acct.id;persistLocal();syncShared();
               finishAuth(T("Signed in — welcome back."));
             } else {
               L.error=T("Sign-in didn't complete. Try again.");render();
             }
           });
-        } else if(mr.data&&mr.data.error==="account_deleted"){
+        } else if(res.reason==="account_deleted"){
           L.error=T("This account was deleted. Create a new account.");render();
-        } else if(mr.data&&mr.data.exists){
-          L.error=T("No account found with this email. Create an account first.");render();
         } else {
-          DB.currentCustomerId=acct.id;finishAuth(T("Signed in — welcome back."));
+          /* Migration really failed (server answered, account did
+             not move): stay signed out with an honest error — the
+             flag stays false so the next sign-in retries it. */
+          L.error=T("The account couldn't be moved to the server — try again.");render();
         }
       });
     } else if(r.data&&r.data.error==="wrong_password"){
