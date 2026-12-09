@@ -4,7 +4,10 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
-<link rel="icon" href="data:," />
+<link rel="icon" href="favicon.ico" sizes="48x48 32x32 16x16" />
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+<link rel="icon" type="image/png" sizes="512x512" href="icon-512.png" />
+<link rel="apple-touch-icon" href="apple-touch-icon.png" />
 <title>Macintosh Smart Repair Experience — Live</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -559,6 +562,23 @@ var AR = {
   "Contact Macintosh": "تواصل مع ماكنتوش",
   "Demo profile": "حساب تجريبي",
   "Profile updated.": "تم تحديث الحساب.",
+  "Delete Account": "حذف الحساب",
+  "Delete your account?": "حذف حسابك؟",
+  "Deleting your account is permanent and can't be undone. Your account, devices, bookings, repair tickets and warranties will all be erased.": "حذف الحساب نهائي ومفيش رجوع فيه. هيتمسح حسابك وأجهزتك وحجوزاتك وتيكتات الإصلاح وضماناتك كلها.",
+  "Yes, delete my account": "نعم، احذف حسابي",
+  "Keep my account": "الاحتفاظ بحسابي",
+  "Account deleted.": "تم حذف الحساب.",
+  "Verification Codes": "أكواد التحقق",
+  "Verification code requests sent to customers. Code values are never shown or stored — only the request details.": "طلبات أكواد التحقق المرسلة للعملاء. قيم الأكواد لا تظهر ولا تُحفظ أبدًا — تفاصيل الطلب فقط.",
+  "No verification codes yet.": "لا توجد أكواد تحقق بعد.",
+  "Codes appear here as soon as a customer requests one.": "تظهر الطلبات هنا أول ما عميل يطلب كود تحقق.",
+  "Valid": "ساري",
+  "Purpose": "الغرض",
+  "Sent at": "وقت الإرسال",
+  "Account registration": "إنشاء حساب",
+  "Password recovery": "استعادة كلمة المرور",
+  "A new code was sent.": "تم إرسال كود جديد.",
+  "Couldn't resend the code.": "تعذّر إعادة إرسال الكود.",
   "Appearance": "المظهر",
   "Light Mode": "الوضع الفاتح",
   "Night Mode": "الوضع الليلي",
@@ -1756,7 +1776,7 @@ function seedState(){
     customers:customers,devices:devices,bookings:bookings,tickets:tickets,events:events,
     diagnoses:diagnoses,approvals:approvals,inspections:inspections,items:items,photos:[],
     reports:reports,deliveries:deliveries,internals:internals,selfChecks:[],selfCheckItems:[],
-    notifications:notifications,staffAccounts:staffAccounts,
+    notifications:notifications,staffAccounts:staffAccounts,codeRequests:[],
     currentCustomerId:1,inspectionFee:"EGP 50",nextBk:10527,nextMc:10498
   };
 }
@@ -1822,7 +1842,17 @@ function verifyCodeRequest(token,code){
     return {ok:false,unavailable:false};
   });
 }
+/* Verification-code metadata for the reception dashboard: every code
+   request is recorded with the email, purpose, send time and expiry —
+   the code value itself (and its token) is never stored or shown. */
+function recordCodeRequest(email,purpose){
+  if(typeof DB==="undefined"||!DB)return;
+  if(!Array.isArray(DB.codeRequests))DB.codeRequests=[];
+  var now=new Date();
+  DB.codeRequests.push({id:nid(),email:email,purpose:purpose,sentAt:now.toISOString(),expiresAt:new Date(now.getTime()+10*60000).toISOString(),status:"sent"});
+}
 function startOtp(purpose,target,via,token){
+  recordCodeRequest(target,purpose);
   AUTH.otp={purpose:purpose,target:target,via:via,token:token||"",digits:["","","","","",""],error:"",busy:false,countdown:30,resent:false};
   AUTH.screen="otp";render();window.scrollTo(0,0);
   if(otpTimer)clearInterval(otpTimer);
@@ -2178,6 +2208,7 @@ function resendOtp(){
   sendCodeRequest(O.target,O.purpose).then(function(res){
     O.busy=false;
     if(res.ok){
+      recordCodeRequest(O.target,O.purpose);
       O.token=res.token;O.countdown=30;O.resent=true;O.digits=["","","","","",""];
       startOtpKeep();
     } else {
@@ -2770,6 +2801,8 @@ function ProfileTab(){
       +'<button type="button" onclick="doLogout()" class="btn-p flex-1" style="background:var(--color-err)">'+T("Yes, log out")+'</button>'
       +GhostBtn(T("Stay signed in"),{cls:"flex-1",onclick:"LO.confirm=false;render()"})+'</div></div>';
   }
+  /* delete account */
+  h+='<button type="button" onclick="openModal(deleteAccountHtml())" class="w-full rounded-xl font-medium transition flex items-center justify-center gap-2" style="margin-top:.75rem;padding:.75rem 1rem;font-size:15px;border:1px solid color-mix(in srgb,var(--color-err) 30%,transparent);background:transparent;color:var(--color-err)">'+ic("trash","")+' '+T("Delete Account")+'</button>';
   h+='</div>';
   /* photo menu modal */
   if(PM.menu){
@@ -2822,6 +2855,66 @@ function doLogout(){
   LO.confirm=false;
   SES.signedOut=true;SES.loginSession++;AUTH.screen="welcome";CUST.tab="home";CUST.view={name:"tabs"};
   render();window.scrollTo(0,0);
+}
+/* ---------------- Delete account ----------------
+   The confirmation is an in-app modal (never window.confirm). On
+   confirm, every record that belongs to this customer is removed —
+   the account itself, devices, bookings, tickets and everything hung
+   off those tickets (events, diagnoses, approvals, inspections and
+   their items, reports, deliveries, internals, photos), self-checks,
+   notifications, derived warranties (they come from tickets, so they
+   go with them) and the customer's verification-code requests — then
+   the device save (mc-customer-db-v1) is wiped, the shared snapshot
+   (macintosh-shared-v1) is republished without the account so the
+   reception dashboard stops seeing it, and the session ends on the
+   welcome screen. No trace of the account stays behind. */
+function deleteAccountHtml(){
+  return modalShell(T("Delete your account?"),
+    '<div><p class="text-sm leading-relaxed text-dim2">'+T("Deleting your account is permanent and can't be undone. Your account, devices, bookings, repair tickets and warranties will all be erased.")+'</p>'
+    +'<div class="flex gap-2" style="margin-top:1rem">'
+    +'<button type="button" onclick="doDeleteAccount()" class="btn-p flex-1" style="background:var(--color-err)">'+T("Yes, delete my account")+'</button>'
+    +GhostBtn(T("Keep my account"),{cls:"flex-1",onclick:"closeModal()"})+'</div></div>');
+}
+function doDeleteAccount(){
+  var m=me();if(!m){closeModal();return}
+  var cid=m.id;var email=(m.email||"").toLowerCase();
+  var myTicketIds=DB.tickets.filter(function(t){return t.customerId===cid}).map(function(t){return t.id});
+  var myInspIds=DB.inspections.filter(function(i){return myTicketIds.indexOf(i.ticketId)>-1}).map(function(i){return i.id});
+  var myReportIds=DB.reports.filter(function(r){return myTicketIds.indexOf(r.ticketId)>-1}).map(function(r){return r.id});
+  var myCheckIds=(DB.selfChecks||[]).filter(function(s){return s.customerId===cid}).map(function(s){return s.id});
+  DB.devices=DB.devices.filter(function(d){return d.customerId!==cid});
+  DB.bookings=DB.bookings.filter(function(b){return b.customerId!==cid});
+  DB.tickets=DB.tickets.filter(function(t){return t.customerId!==cid});
+  DB.events=DB.events.filter(function(e){return myTicketIds.indexOf(e.ticketId)<0});
+  DB.diagnoses=DB.diagnoses.filter(function(d){return myTicketIds.indexOf(d.ticketId)<0});
+  DB.approvals=DB.approvals.filter(function(a){return myTicketIds.indexOf(a.ticketId)<0});
+  DB.inspections=DB.inspections.filter(function(i){return myTicketIds.indexOf(i.ticketId)<0});
+  DB.items=DB.items.filter(function(it){return myInspIds.indexOf(it.inspectionId)<0});
+  DB.reports=DB.reports.filter(function(r){return myTicketIds.indexOf(r.ticketId)<0});
+  DB.deliveries=DB.deliveries.filter(function(d){return myReportIds.indexOf(d.reportId)<0});
+  DB.internals=DB.internals.filter(function(x){return myTicketIds.indexOf(x.ticketId)<0});
+  DB.photos=DB.photos.filter(function(p){return myTicketIds.indexOf(p.ticketId)<0});
+  DB.selfChecks=(DB.selfChecks||[]).filter(function(s){return s.customerId!==cid});
+  DB.selfCheckItems=(DB.selfCheckItems||[]).filter(function(it){return myCheckIds.indexOf(it.selfCheckId)<0});
+  DB.notifications=DB.notifications.filter(function(n){return n.customerId!==cid&&myTicketIds.indexOf(n.ticketId)<0});
+  DB.codeRequests=(DB.codeRequests||[]).filter(function(r){return (r.email||"").toLowerCase()!==email});
+  DB.customers=DB.customers.filter(function(c){return c.id!==cid});
+  DB.currentCustomerId=DB.customers.length?DB.customers[0].id:null;
+  /* Wipe this device's saved copy and republish the shared snapshot
+     without the account, then save the purged state back: the saved
+     copy must hold no trace of the account, and reloading the page
+     must not bring it back. End the login session. */
+  try{localStorage.removeItem(DB_KEY)}catch(e){}
+  persistLocal();
+  syncShared();
+  LO.confirm=false;PE.editing=false;PM.menu=false;PM.view=false;PM.confirmRemove=false;
+  if(otpTimer){clearInterval(otpTimer);otpTimer=null}
+  AUTH.screen="welcome";AUTH.guest=false;AUTH.pendingReg=null;AUTH.otp.token="";AUTH.otp.digits=["","","","","",""];
+  SES.signedOut=true;SES.loginSession++;CUST.tab="home";CUST.view={name:"tabs"};
+  resetAssistant();
+  closeModal();
+  render();window.scrollTo(0,0);
+  notify("ok",T("Account deleted."));
 }
 </script>
 <script>
@@ -3286,6 +3379,17 @@ function downloadReportHtml(ticketId){
   setTimeout(function(){URL.revokeObjectURL(url)},2000);
 }
 /* ---------------- Assistant brain ---------------- */
+/* Long, unambiguous dates for assistant replies. The Arabic form uses
+   regular (Latin) digits — «السبت 9 أكتوبر 2027» — never Arabic-Indic
+   digits, so the day and year read at a glance. */
+function fmtLongDateAr(iso){
+  var d=new Date((iso||"").slice(0,10)+"T00:00:00");if(isNaN(d.getTime()))return iso||"";
+  return d.toLocaleDateString("ar-EG-u-nu-latn",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+}
+function fmtLongDateEn(iso){
+  var d=new Date((iso||"").slice(0,10)+"T00:00:00");if(isNaN(d.getTime()))return iso||"";
+  return d.toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+}
 function assistantSnapshot(){
   var m=me();var tickets=myTickets();
   var active=tickets.filter(function(t){return t.stage!=="delivered"});
@@ -3300,7 +3404,22 @@ function assistantSnapshot(){
       stageLabelAr:(STAGES_AR[t.stage]||{}).label||t.stage,stageLabelEn:en?en.label:t.stage,
       waitingApproval:t.approvalState==="pending"};
   });
-  return {firstName:m.name.split(" ")[0],active:active.length,pending:pending?{model:pending.model,ref:pending.ref}:null,bookings:bookings,devices:myDevices().length,repairs:repairs};
+  /* Live warranties for the assistant (same source as the home-screen
+     Warranty card): model, ref, part type, expiry date and whether the
+     warranty is still in force — so a status question is answered from
+     the customer's real data, not the general policy. */
+  var warranties=warrantiesFor(m.id).map(function(w){
+    return {model:w.model,ref:w.ref,partType:w.partType,
+      partLabelAr:w.partType==="genuine"?"قطعة أصلية":"قطعة هاي كوبي",
+      partLabelEn:w.partType==="genuine"?"genuine part":"high-copy part",
+      endISO:(w.endISO||"").slice(0,10),endAr:fmtLongDateAr(w.endISO),endEn:fmtLongDateEn(w.endISO),active:!!w.active};
+  });
+  /* Live upcoming bookings for the assistant: model, ref, date and
+     time — so a cancellation question can name the actual booking. */
+  var upcomingBookings=myBookings().filter(function(b){return b.status==="upcoming"}).map(function(b){
+    return {model:b.model,ref:b.ref,dateISO:b.appointmentDate,dateAr:fmtLongDateAr(b.appointmentDate),dateEn:fmtLongDateEn(b.appointmentDate),time:b.appointmentTime};
+  });
+  return {firstName:m.name.split(" ")[0],active:active.length,pending:pending?{model:pending.model,ref:pending.ref}:null,bookings:bookings,devices:myDevices().length,repairs:repairs,warranties:warranties,upcomingBookings:upcomingBookings};
 }
 /* The opening greeting follows the customer's UI language: Arabic UI
    gets an Arabic greeting (natural Egyptian dialect), English UI gets
@@ -3352,18 +3471,61 @@ function simulateReply(text){
   if(branchWord||has("فين","where"))
     return ar?"إحنا في الدقي يا معلم — 73 شارع الزهراء. شغّالين من الحد للخميس، من 10 الصبح لـ 8 بالليل، والجمعة والسبت إجازة."
       :"We're in Dokki — 73 Zahraa Street. Open Sunday to Thursday, 10 AM to 8 PM, and closed Friday and Saturday.";
+  /* Cancellation is its OWN branch and is checked BEFORE booking: a
+     message like «عايز ألغي الحجز بتاعي» carries the word «حجز» and
+     must never be answered with new-booking steps. It explains how to
+     cancel from the Bookings page, names the customer's next upcoming
+     booking (from the live list) when there is one, and offers to open
+     the bookings page. */
+  if(has("ألغي","إلغاء","الغي","كنسل","cancel")){
+    var ub=s.upcomingBookings&&s.upcomingBookings.length?s.upcomingBookings[0]:null;
+    var cLead=ub
+      ?(ar?("حجزك الجاي هو "+ub.model+" ("+ub.ref+") — "+ub.dateAr+"، الساعة "+ub.time+". ")
+          :("Your next booking is the "+ub.model+" ("+ub.ref+") — "+ub.dateEn+" at "+ub.time+". "))
+      :"";
+    return cLead+(ar?"عشان تلغيه: افتح تبويب «الحجوزات» من تحت، اختار الحجز، دوس «إلغاء الحجز» وبعدين أكّد الإلغاء. تحب أفتحلك صفحة الحجوزات؟"
+      :"To cancel it: open the Bookings tab at the bottom, pick the booking, tap “Cancel Booking” and then confirm the cancellation. Want me to open your bookings page?");
+  }
+  /* Repair-price questions get a clarifying question — never an
+     invented price: the price is set only after the inspection and
+     diagnosis at the branch. This branch sits BEFORE booking because a
+     price question often carries a booking word («تصليح» / "repair").
+     Inspection-fee questions (رسوم / تشيك / فحص / fee / inspect /
+     check) are excluded here so they keep falling through to the fee
+     branch below, which leads with the fee. */
+  if(has("بكام","بكم","سعر","تكلفة","هيكلف","price","cost","how much")&&!has("رسوم","تشيك","فحص","fee","inspect","check"))
+    return ar?"قولي يا معلم: موديل الآيفون إيه، والعطل إيه بالظبط؟ وسعر التصليح بيتحدد بعد التشيك والتشخيص في الفرع — مفيش سعر ثابت من غير ما نشوف الجهاز، فمش هقدر أقولك رقم دلوقتي."
+      :"Tell me: which iPhone model is it, and what's the exact fault? The repair price is set after the inspection and diagnosis at the branch — there's no fixed price before we see the device, so I can't give you a number just yet.";
   if(has("book","repair","fix","حجز","إصلاح","اصلح","احجز"))
     return ar?"الحجز سهل يا معلم: دوس «احجز تصليح»، اختار جهازك واللي عايز تتشيّك عليه، اختار معاد في فرع الدقي، ووافق على رسوم التشيك ("+(DB.inspectionFee||"50 جنيه")+"). تحب أفتحلك الحجز؟"
       :"Booking is easy: tap Book a Repair, pick your device and what to check, choose a time at the Dokki branch, and approve the inspection fee ("+(DB.inspectionFee||"EGP 50")+"). Want me to open the booking for you?";
-  if(has("approv","price","cost","موافقة","سعر","تكلفة"))
+  if(has("approv","موافقة"))
     return s.pending
       ?(ar?"جهازك "+s.pending.model+" ("+s.pending.ref+") عنده عرض إصلاح مستني موافقتك. تقدر تختار قطعة أصلية (ضمان 12 شهر) أو قطعة هاي كوبي (ضمان 3 شهور) قبل ما نبدأ."
           :"Your "+s.pending.model+" ("+s.pending.ref+") has a repair proposal waiting. You can choose a genuine part (12-month warranty) or a high-copy part (3-month warranty) before we start.")
       :(ar?"مفيش حاجة مستنية موافقتك دلوقتي. لما التشخيص يجهز، هنبّهك هنا وفي الشاشة الرئيسية."
           :"Nothing is waiting for your approval right now. When a diagnosis is ready, I'll flag it here and on your home screen.");
-  if(has("warranty","ضمان"))
+  if(has("warranty","ضمان")){
+    /* A STATUS question («الضمان بتاعي لسه شغال؟») is answered from the
+       customer's LIVE warranties in the snapshot — model, part type and
+       the exact expiry date stated outright; if none is active, say so.
+       A DURATION question («الضمان قد إيه؟») keeps the general policy
+       reply below, exactly as before. */
+    var durationQ=has("قد إيه","قد ايه","كام شهر","مدة","how long","duration","months","long is");
+    var statusQ=has("لسه شغال","شغال","ساري","نشط","بتاعي","لسه","my warranty","still","active");
+    if(statusQ&&!durationQ){
+      var actW=(s.warranties||[]).filter(function(w){return w.active});
+      if(actW.length)
+        return actW.map(function(w){
+          return ar?("ضمان جهازك "+w.model+" ("+w.ref+") لسه شغال ونشط يا معلم — "+w.partLabelAr+"، وساري لحد "+w.endAr+".")
+            :("Your "+w.model+" ("+w.ref+") warranty is still active — "+w.partLabelEn+", valid until "+w.endEn+".");
+        }).join(" ");
+      return ar?"مفيش ضمان نشط ليك دلوقتي يا معلم. الضمان بيبدأ تلقائيًا لما تستلم جهازك بعد الإصلاح — القطع الأصلية ضمانها 12 شهر، والهاي كوبي 3 شهور."
+        :"You don't have an active warranty right now. Warranty starts automatically when your repaired device is delivered — 12 months for genuine parts, 3 months for high-copy parts.";
+    }
     return ar?"الضمان بسيط: القطع الأصلية ضمانها 12 شهر، والهاي كوبي 3 شهور، وبيبدأ تلقائيًا لما تستلم جهازك بعد الإصلاح. ضماناتك النشطة موجودة في بطاقة الضمان في الشاشة الرئيسية."
       :"Warranty is simple: genuine parts carry 12 months, high-copy parts 3 months, and it starts automatically when your repaired device is delivered. Your active warranties live in the Warranty card on your home screen.";
+  }
   /* The fee branch comes BEFORE the inspection branch: a question like
      «رسوم التشيك كام؟» carries both words, and the price must lead the
      answer — never the inspection explanation without the fee. */
@@ -3428,7 +3590,7 @@ function checkChatLink(){
 }
 function serverChat(text,done){
   var s=assistantSnapshot();
-  var ctx={firstName:s.firstName,active:s.active,bookings:s.bookings,devices:s.devices,pending:s.pending,repairs:s.repairs,lang:msgIsArabic(text)?"ar":"en",
+  var ctx={firstName:s.firstName,active:s.active,bookings:s.bookings,devices:s.devices,pending:s.pending,repairs:s.repairs,warranties:s.warranties,upcomingBookings:s.upcomingBookings,lang:msgIsArabic(text)?"ar":"en",
     style:"Reply in the customer's own language. For Arabic, speak natural Egyptian dialect (عامية مصرية) — short, direct, warm and casual, the way you'd chat with a friend (e.g. «تمام يا معلم»، «الحمد لله يا صاحبي») — never formal Modern Standard Arabic, no stiff or canned phrases. For English, keep it plain, natural and short. Small talk gets a natural social reply first, then offer help."};
   var ctrl=null;
   try{ctrl=new AbortController();setTimeout(function(){try{ctrl.abort()}catch(e){}},20000)}catch(e){}
@@ -3930,7 +4092,7 @@ var REC={page:"overview",ticketId:null,reportTicketId:null,staffName:"Mohamed Ma
 var WA={name:"",phone:"",category:"iPhone",model:"",inspectionType:"full",items:[],issue:"",date:"",time:"",submitting:false};
 var TD={stageSel:"",diagFinding:"",diagRepair:"",diagDays:"",diagGenuine:"",diagCopy:"",diagInit:false,intInit:false,
   intBattery:"",intCycles:"",intCapacity:"",intStorageTotal:"",intStorageUsed:"",intRam:"",intOs:"",intTool:"3uTools"};
-var REC_NAV=[["overview","layoutGrid","Overview"],["appointments","calendar","Appointments"],["tickets","wrench","Repair Tickets"],["inspection","clipboard","Device Inspection"],["customers","users","Customers"],["accounts","shield","Accounts"],["reports","fileText","Reports"],["notifications","bell","Notifications"],["settings","settings","Settings"]];
+var REC_NAV=[["overview","layoutGrid","Overview"],["appointments","calendar","Appointments"],["tickets","wrench","Repair Tickets"],["inspection","clipboard","Device Inspection"],["customers","users","Customers"],["accounts","shield","Accounts"],["codes","key","Verification Codes"],["reports","fileText","Reports"],["notifications","bell","Notifications"],["settings","settings","Settings"]];
 function recGo(page){REC.page=page;REC.ticketId=null;render();window.scrollTo(0,0)}
 function recOpenTicket(id){REC.ticketId=id;REC.page="ticket";TD.diagInit=false;TD.intInit=false;render();window.scrollTo(0,0)}
 function stageTone(stage){return stage==="delivered"?"ok":stage==="ready_for_collection"?"ok":stage==="waiting_approval"?"warn":"brand"}
@@ -3966,6 +4128,7 @@ function ReceptionApp(){
     case "inspection":page=RecInspection();break;
     case "customers":page=RecCustomers();break;
     case "accounts":page=RecAccounts();break;
+    case "codes":page=RecCodes();break;
     case "reports":page=RecReports();break;
     case "report":{var t2=ticketById(REC.reportTicketId);page=t2?RecReportDetail(t2):RecReports();break}
     case "notifications":page=RecNotifications();break;
@@ -4557,6 +4720,35 @@ function RecNotifications(){
   return h;
 }
 function markStaffRead(){DB.notifications.forEach(function(n){if(n.audience==="staff")n.isRead=1});render()}
+/* ---------------- Verification codes ----------------
+   Metadata only: email, purpose, send time and validity. The code
+   value itself is never stored anywhere, so it can never be shown
+   here — resend issues a brand-new code to the customer's email. */
+function RecCodes(){
+  var list=(DB.codeRequests||[]).slice().reverse();
+  var h=recH(T("Verification Codes"),T("Verification code requests sent to customers. Code values are never shown or stored — only the request details."));
+  if(list.length===0){
+    h+='<div class="rounded-2xl border bg-card" style="padding:1rem;border-color:var(--color-line)">'+EmptyState(T("No verification codes yet."),T("Codes appear here as soon as a customer requests one."))+'</div>';
+    return h;
+  }
+  h+='<div class="rounded-2xl border bg-card tbl-wrap" style="border-color:var(--color-line)"><table class="tbl"><thead><tr><th>'+T("Email address")+'</th><th>'+T("Purpose")+'</th><th>'+T("Sent at")+'</th><th>'+T("Status")+'</th><th></th></tr></thead><tbody>'
+    +list.map(function(r){
+      var valid=new Date(r.expiresAt).getTime()>Date.now();
+      return '<tr><td dir="ltr" style="text-align:start">'+esc(r.email)+'</td>'
+        +'<td>'+esc(r.purpose==="register"?T("Account registration"):T("Password recovery"))+'</td>'
+        +'<td>'+esc(fmtTs(r.sentAt))+'</td>'
+        +'<td>'+(valid?Badge(T("Valid"),"ok"):Badge(T("Expired"),"err"))+'</td>'
+        +'<td><button type="button" onclick="resendCodeFromDash('+r.id+')" class="btn-g" style="font-size:12px;padding:.375rem .625rem;white-space:nowrap">'+T("Resend code")+'</button></td></tr>';
+    }).join("")+'</tbody></table></div>';
+  return h;
+}
+function resendCodeFromDash(id){
+  var r=(DB.codeRequests||[]).find(function(x){return x.id===id});if(!r)return;
+  sendCodeRequest(r.email,r.purpose).then(function(res){
+    if(res.ok){recordCodeRequest(r.email,r.purpose);syncShared();notify("ok",T("A new code was sent."));render()}
+    else notify("err",T("Couldn't resend the code."));
+  });
+}
 /* ---------------- Settings ---------------- */
 var SET={fee:"",init:false};
 function RecSettings(){
@@ -4656,8 +4848,49 @@ function raSend(){
 </script>
 <script>
 "use strict";
-/* ---------------- boot ---------------- */
-var DB=seedState();
+/* ---------------- boot ----------------
+   Local persistence + shared sync:
+   - The full app state is saved on this device under
+     «mc-customer-db-v1» on every render, so accounts, bookings and
+     tickets survive a reload.
+   - A shared snapshot (accounts, devices, bookings, tickets and
+     verification-code metadata) is published under
+     «macintosh-shared-v1» on every render — that is the snapshot the
+     reception dashboard syncs from, so a customer or ticket created
+     in the customer app shows up in the dashboard.
+   - Account deletion removes the device save and republishes the
+     shared snapshot without the account, then saves the purged
+     state back — no trace of the account survives, not even across
+     a reload (see doDeleteAccount). */
+var DB_KEY="mc-customer-db-v1";
+var SHARED_KEY="macintosh-shared-v1";
+function persistLocal(){
+  try{localStorage.setItem(DB_KEY,JSON.stringify(DB))}catch(e){}
+}
+function syncShared(){
+  try{
+    var snap={customers:DB.customers,devices:DB.devices,bookings:DB.bookings,tickets:DB.tickets,codeRequests:DB.codeRequests||[],updatedAt:new Date().toISOString()};
+    localStorage.setItem(SHARED_KEY,JSON.stringify(snap));
+  }catch(e){}
+}
+function saveAll(){persistLocal();syncShared()}
+function loadPersisted(){
+  try{
+    var raw=localStorage.getItem(DB_KEY);
+    if(!raw)return null;
+    var d=JSON.parse(raw);
+    if(!d||!Array.isArray(d.customers)||!Array.isArray(d.tickets)||!Array.isArray(d.devices)||!Array.isArray(d.bookings))return null;
+    if(!Array.isArray(d.codeRequests))d.codeRequests=[];
+    /* Keep the id sequence ahead of every persisted id. */
+    var maxId=_idSeq;
+    ["customers","devices","bookings","tickets","events","diagnoses","approvals","inspections","items","reports","deliveries","internals","notifications","selfChecks","codeRequests"].forEach(function(k){
+      (d[k]||[]).forEach(function(x){if(x&&typeof x.id==="number"&&x.id>maxId)maxId=x.id});
+    });
+    _idSeq=maxId;
+    return d;
+  }catch(e){return null}
+}
+var DB=loadPersisted()||seedState();
 function render(){
   var root=document.getElementById("app");
   if(!root)return;
@@ -4666,11 +4899,22 @@ function render(){
   else if(SES.signedOut)html=AuthExperience();
   else html=CustomerApp();
   root.innerHTML=html;
+  saveAll();
   initAssistantFx();
   initSelfCheckFx();
 }
 applyPrefs();
 render();
+/* Cross-tab sync: when another tab on this device updates the saved
+   state (e.g. the dashboard in a second tab), reload it here so both
+   views stay in step. */
+window.addEventListener("storage",function(e){
+  if(e.key!==DB_KEY||!e.newValue)return;
+  try{
+    var d=JSON.parse(e.newValue);
+    if(d&&Array.isArray(d.customers)&&JSON.stringify(d)!==JSON.stringify(DB)){DB=d;render()}
+  }catch(err){}
+});
 </script>
 </body>
 </html>
