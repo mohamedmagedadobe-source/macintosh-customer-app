@@ -705,6 +705,13 @@ var AR = {
   "Battery health %": "صحة البطارية %",
   "Maximum capacity %": "أقصى سعة %",
   "Charge cycles": "عدد دورات الشحن",
+  "Model year": "سنة الموديل",
+  "Choose the model year": "اختار سنة الموديل",
+  "Select a year": "اختار السنة",
+  "Pick it once — it's saved with this device.": "اختارها مرة واحدة — بتتحفظ مع الجهاز.",
+  "Not available on this model": "غير متاح في الموديل ده",
+  "This model doesn't show a cycle count in Settings": "الموديل ده مبيعرضش عدد دورات الشحن في الإعدادات",
+  "This model doesn't show a cycle count in Settings. Open Settings → Battery → Battery Health & Charging on your device and copy the numbers you see there. Battery health % and cycles aren't measurable from the browser.": "الموديل ده مبيعرضش عدد دورات الشحن في الإعدادات. افتح الإعدادات ← البطارية ← صحة البطارية والشحن على جهازك وانسخ الأرقام اللي شايفها. صحة البطارية % والدورات مبيتقاسوش من المتصفح.",
   "Battery condition / health": "حالة البطارية / صحتها",
   "Cycle count": "عدد الدورات",
   "Manual": "يدوي",
@@ -1889,7 +1896,17 @@ function selfCheckSteps(category){
     silent:function(){return scGuided("silent","Silent key test","Move the silent switch on the side of the phone and watch the silent icon appear / disappear on the screen. The browser cannot read the switch itself — confirm with your eyes, then mark the result.")},
     volume:function(){return scGuided("volume","Volumes key (Up / Down) test",volHint)},
     charging:function(){return scStep("charging","Charging dock","guided","charging","Plug the charger in now — the app watches the charging state live.",null,{autoKey:"charging"})},
-    battery:function(){return isMac?bhMac:bhPhone},
+    battery:function(){
+      if(isMac)return bhMac;
+      /* iPhone: only iPhone 15+ on iOS 17+ shows a cycle count in
+         Settings — older models don't show it at all, so the field
+         is dropped and the step says so (never an empty box). */
+      if(cyclesAvailability(SC.category,SC.model||SC.customModel)==="unavailable"){
+        var f=bhPhone.fields.filter(function(x){return x.key!=="cycles"});
+        return scValues("battery","Battery capacity","This model doesn't show a cycle count in Settings. Open Settings → Battery → Battery Health & Charging on your device and copy the numbers you see there. Battery health % and cycles aren't measurable from the browser.",f,{autoKey:"battery"});
+      }
+      return bhPhone;
+    },
     liquid:function(){return scStep("liquid","Liquid issue","note","liquid","Look for any sign of liquid: corrosion, discolouration, or a triggered liquid indicator. Add a note below and a photo if you see anything.")}
   };
   // Fix the battery step's autoKey (scValues has no extra param slot for it).
@@ -3106,7 +3123,7 @@ function HomeTab(){
     h+='<div class="space-y-3" style="gap:.625rem;display:flex;flex-direction:column">'+devices.map(function(d){
       return '<button type="button" onclick="custGo({name:\'device\',deviceId:'+d.id+'})" class="flex w-full items-center gap-3 rounded-2xl border bg-card text-start transition" style="gap:.875rem;padding:1rem;border-color:var(--color-line);text-align:start">'
       +'<span class="flex items-center justify-center rounded-xl bg-elev text-dim2 shrink-0" style="width:44px;height:44px">'+CategoryIcon(d.category)+'</span>'
-      +'<span class="min-w-0 flex-1"><span class="block truncate text-sm font-semibold text-fog">'+esc(d.model)+'</span><span class="block text-xs text-dim2">'+esc(d.category)+' · '+maskSerial(d.serialNumber)+'</span></span>'
+      +'<span class="min-w-0 flex-1"><span class="block truncate text-sm font-semibold text-fog">'+esc(modelDisplayName(d.model,deviceModelYear(d)))+'</span><span class="block text-xs text-dim2">'+esc(d.category)+' · '+maskSerial(d.serialNumber)+'</span></span>'
       +'<span class="text-mute shrink-0 flip-rtl" style="display:flex">'+ic("chevR","")+'</span></button>';
     }).join("")+'</div>';
   }
@@ -3246,12 +3263,12 @@ function cancelBooking(id){
 <script>
 "use strict";
 /* ---------------- Devices ---------------- */
-var DF={open:false,editingId:null,category:"iPhone",model:"",customModel:"",serial:"",warranty:"",sameModel:true};
+var DF={open:false,editingId:null,category:"iPhone",model:"",customModel:"",serial:"",warranty:"",sameModel:true,year:""};
 var MODEL_SUGGESTIONS={iPhone:["iPhone 15 Pro","iPhone 14","iPhone 13"],iPad:["iPad Pro 11-inch","iPad Air"],MacBook:["MacBook Pro 14-inch","MacBook Air M2"],"iMac":["iMac 24-inch"],"Apple Watch":["Apple Watch Series 9"],"Mac mini":["Mac mini M2"],"Other":[]};
 function openDeviceForm(edit){
   DF.open=true;
-  if(edit){DF.editingId=edit.id;DF.category=edit.category;DF.sameModel=MODELS[edit.category].indexOf(edit.model)>=0;DF.model=MODELS[edit.category].indexOf(edit.model)>=0?edit.model:"";DF.customModel=MODELS[edit.category].indexOf(edit.model)>=0?"":edit.model;DF.serial=edit.serialNumber;DF.warranty=edit.warrantyInfo||""}
-  else {DF.editingId=null;DF.category="iPhone";DF.model="";DF.customModel="";DF.serial="";DF.warranty="";DF.sameModel=true}
+  if(edit){DF.editingId=edit.id;DF.category=edit.category;DF.sameModel=MODELS[edit.category].indexOf(edit.model)>=0;DF.model=MODELS[edit.category].indexOf(edit.model)>=0?edit.model:"";DF.customModel=MODELS[edit.category].indexOf(edit.model)>=0?"":edit.model;DF.serial=edit.serialNumber;DF.warranty=edit.warrantyInfo||"";DF.year=edit.modelYear?String(edit.modelYear):""}
+  else {DF.editingId=null;DF.category="iPhone";DF.model="";DF.customModel="";DF.serial="";DF.warranty="";DF.sameModel=true;DF.year=""}
   render();
 }
 function deviceFormHtml(){
@@ -3266,7 +3283,8 @@ function deviceFormHtml(){
   } else {
     h+=Field(T("Model"),'<input aria-label="'+esc(T("Model"))+'" class="inp" placeholder="'+esc(T("Type your exact model"))+'" value="'+attr(DF.customModel)+'" oninput="DF.customModel=this.value" />');
   }
-  h+=Field(T("Serial number"),'<input aria-label="'+esc(T("Serial number"))+'" class="inp" style="text-transform:uppercase" value="'+attr(DF.serial)+'" oninput="DF.serial=this.value" />')
+  h+=Field(T("Model year"),'<select aria-label="'+esc(T("Model year"))+'" class="inp" onchange="DF.year=this.value"><option value="">'+esc(T("Select a year"))+'</option>'+MODEL_YEARS.map(function(y){return '<option value="'+y+'"'+(DF.year===String(y)?" selected":"")+'>'+y+'</option>'}).join("")+'</select>')
+    +Field(T("Serial number"),'<input aria-label="'+esc(T("Serial number"))+'" class="inp" style="text-transform:uppercase" value="'+attr(DF.serial)+'" oninput="DF.serial=this.value" />')
     +Field(T("Warranty"),'<input aria-label="'+esc(T("Warranty"))+'" class="inp" placeholder="'+esc(T("e.g. Apple limited warranty until Aug 2026"))+'" value="'+attr(DF.warranty)+'" oninput="DF.warranty=this.value" />')
     +'<div class="flex gap-2"><button type="button" onclick="DF.open=false;render()" class="btn-g flex-1">'+T("Cancel")+'</button>'
     +'<button type="submit" class="btn-p flex-1">'+(DF.editingId?T("Save Changes"):T("Add Device"))+'</button></div></div></form>';
@@ -3278,10 +3296,10 @@ function submitDeviceForm(){
   if(DF.serial.trim().length<6){notify("err",T("Enter the serial number."));return}
   if(DF.editingId){
     var d=devById(DF.editingId);
-    if(d){d.category=DF.category;d.model=model;d.serialNumber=DF.serial.trim().toUpperCase();d.warrantyInfo=DF.warranty.trim()||null}
+    if(d){d.category=DF.category;d.model=model;d.serialNumber=DF.serial.trim().toUpperCase();d.warrantyInfo=DF.warranty.trim()||null;d.modelYear=DF.year?Number(DF.year):null}
     notify("ok",T("Device updated."));
   } else {
-    DB.devices.push({id:nid(),customerId:me().id,category:DF.category,model:model,serialNumber:DF.serial.trim().toUpperCase(),warrantyInfo:DF.warranty.trim()||null,createdAt:new Date().toISOString()});
+    DB.devices.push({id:nid(),customerId:me().id,category:DF.category,model:model,serialNumber:DF.serial.trim().toUpperCase(),warrantyInfo:DF.warranty.trim()||null,modelYear:DF.year?Number(DF.year):null,createdAt:new Date().toISOString()});
     notify("ok",T("Device added."));
   }
   DF.open=false;render();
@@ -3300,7 +3318,7 @@ function DevicesTab(){
       var active=history.find(function(t){return t.stage!=="delivered"});
       return '<div class="flex items-center gap-3 rounded-2xl border bg-card" style="gap:.875rem;padding:1rem;border-color:var(--color-line)">'
       +'<span class="flex items-center justify-center rounded-xl bg-elev text-dim2 shrink-0" style="width:44px;height:44px">'+CategoryIcon(d.category)+'</span>'
-      +'<div class="min-w-0 flex-1"><p class="truncate text-sm font-semibold text-fog">'+esc(d.model)+'</p>'
+      +'<div class="min-w-0 flex-1"><p class="truncate text-sm font-semibold text-fog">'+esc(modelDisplayName(d.model,deviceModelYear(d)))+'</p>'
       +'<p class="text-xs text-dim2">'+esc(d.category)+' · '+maskSerial(d.serialNumber)+'</p>'
       +'<p class="text-xs" style="margin-top:.125rem">'+(active?'<span class="text-brand2 font-medium">'+esc(T("Repair in progress"))+' · '+esc(active.ref)+'</span>':'<span class="text-mute">'+esc(d.warrantyInfo?T(d.warrantyInfo):"—")+'</span>')+'</p></div>'
       +'<button type="button" onclick="custGo({name:\'device\',deviceId:'+d.id+'})" class="btn-g press shrink-0" style="padding:.375rem .75rem;font-size:12px">'+T("Details")+'</button>'
@@ -3318,9 +3336,9 @@ function DeviceDetail(d){
   var events=DB.events.filter(function(e){return e.deviceId===d.id});
   var h='<div>'+BackBtn("custTab('devices')",T("My Devices"))
     +'<div class="flex items-center gap-3"><span class="flex items-center justify-center rounded-xl bg-elev text-dim2" style="width:52px;height:52px">'+CategoryIcon(d.category)+'</span>'
-    +'<div><h1 class="font-bold tracking-tight text-fog" style="font-size:20px">'+esc(d.model)+'</h1><p class="text-sm text-dim2">'+esc(d.category)+' · '+maskSerial(d.serialNumber)+'</p></div></div>'
+    +'<div><h1 class="font-bold tracking-tight text-fog" style="font-size:20px">'+esc(modelDisplayName(d.model,deviceModelYear(d)))+'</h1><p class="text-sm text-dim2">'+esc(d.category)+' · '+maskSerial(d.serialNumber)+'</p></div></div>'
     +'<dl class="rounded-2xl border bg-card" style="margin-top:1.25rem;padding:1rem;border-color:var(--color-line);display:flex;flex-direction:column;gap:.75rem;font-size:14px">'
-    +kvRows([[T("Serial number"),maskSerial(d.serialNumber)],[T("Warranty"),d.warrantyInfo?T(d.warrantyInfo):"—"],[T("Registered"),fmtDate(d.createdAt.slice(0,10))],[T("Repairs"),String(history.length)]])+'</dl>'+feeExemptBanner();
+    +kvRows([[T("Serial number"),maskSerial(d.serialNumber)],[T("Model year"),deviceModelYear(d)?String(deviceModelYear(d)):"—"],[T("Warranty"),d.warrantyInfo?T(d.warrantyInfo):"—"],[T("Registered"),fmtDate(d.createdAt.slice(0,10))],[T("Repairs"),String(history.length)]])+'</dl>'+feeExemptBanner();
   if(deviceWarranties.length>0){
     h+='<div style="margin-top:1rem">'+sectTitle(T("Warranty"))
       +'<div class="rounded-2xl border bg-card" style="padding:1rem;border-color:var(--color-line)">'
@@ -3631,7 +3649,7 @@ function bookingStepBody(){
         var sel=BF.deviceId===d.id;
         h+='<button type="button" aria-pressed="'+sel+'" onclick="BF.deviceId='+d.id+';BF.category=\''+d.category+'\';BF.model=\''+esc(d.model)+'\';render()" class="flex w-full items-center gap-3 rounded-2xl border text-start transition" style="gap:.875rem;padding:1rem;text-align:start;border-color:'+(sel?"var(--color-brand)":"var(--color-line)")+';background:'+(sel?"color-mix(in srgb,var(--color-brand) 8%,transparent)":"var(--color-ink2)")+'">'
           +'<span class="flex items-center justify-center rounded-xl bg-elev text-dim2 shrink-0" style="width:44px;height:44px">'+CategoryIcon(d.category)+'</span>'
-          +'<span class="min-w-0 flex-1"><span class="block truncate text-sm font-semibold text-fog">'+esc(d.model)+'</span><span class="block text-xs text-dim2">'+esc(d.category)+' · '+maskSerial(d.serialNumber)+'</span></span>'
+          +'<span class="min-w-0 flex-1"><span class="block truncate text-sm font-semibold text-fog">'+esc(modelDisplayName(d.model,deviceModelYear(d)))+'</span><span class="block text-xs text-dim2">'+esc(d.category)+' · '+maskSerial(d.serialNumber)+'</span></span>'
           +(sel?'<span class="text-brand shrink-0" style="display:flex">'+ic("checkCircle","")+'</span>':"")+'</button>';
       });
       h+='<p class="text-xs font-medium tracking-wide text-mute" style="margin-top:.25rem">'+T("OR A NEW DEVICE")+'</p>'
@@ -3743,7 +3761,7 @@ function submitBooking(){
   setTimeout(function(){
     var m=me();var deviceId=BF.deviceId;
     if(!deviceId){
-      var nd={id:nid(),customerId:m.id,category:BF.category,model:bfModel(),serialNumber:"—",warrantyInfo:null,createdAt:new Date().toISOString()};
+      var nd={id:nid(),customerId:m.id,category:BF.category,model:bfModel(),serialNumber:"—",warrantyInfo:null,modelYear:null,createdAt:new Date().toISOString()};
       DB.devices.push(nd);deviceId=nd.id;
     }
     var ref="BK-"+(DB.nextBk++);
@@ -3763,7 +3781,7 @@ function TrackingView(t){
   var insp=lastOf(DB.inspections,function(i){return i.ticketId===t.id});
   var report=DB.reports.find(function(r){return r.ticketId===t.id});
   var events=DB.events.filter(function(e){return e.ticketId===t.id});
-  var rows=[[T("Device"),t.model],[T("Category"),T(t.category)],[T("Issue"),t.issueSummary],[T("Received"),fmtDate(t.createdAt.slice(0,10))]];
+  var rows=[[T("Device"),modelDisplayName(t.model,t.modelYear)],[T("Category"),T(t.category)],[T("Issue"),t.issueSummary],[T("Received"),fmtDate(t.createdAt.slice(0,10))]];
   if(t.technician)rows.push([T("Technician"),t.technician]);
   if(t.estimatedCompletion)rows.push([T("Estimated completion"),fmtDate(t.estimatedCompletion)]);
   var h='<div>'+BackBtn("custBack()",T("Repair Tracking"))
@@ -3956,7 +3974,7 @@ function ReportDocument(t){
   var d=reportData(t);var c=d.customer;var insp=d.insp;var items=d.items;var internal=d.internal;var counts=d.counts;
   var cell="padding:.5rem .75rem;border-bottom:1px solid #e5e5e5;vertical-align:top";
   var th=cell+";text-align:start;font-size:11px;letter-spacing:.04em;color:#6b7280;font-weight:600";
-  var infoCells=[[T("Customer"),c?c.name:"—"],[T("Device"),t.model],[T("Serial number"),d.device?maskSerial(d.device.serialNumber):"—"],[T("WhatsApp"),c?c.whatsapp:"—"],[T("Branch"),T(t.branch||BRANCH)],[T("Reception date"),fmtDate(t.createdAt.slice(0,10))]];
+  var infoCells=[[T("Customer"),c?c.name:"—"],[T("Device"),modelDisplayName(t.model,t.modelYear)],[T("Serial number"),d.device?maskSerial(d.device.serialNumber):"—"],[T("WhatsApp"),c?c.whatsapp:"—"],[T("Branch"),T(t.branch||BRANCH)],[T("Reception date"),fmtDate(t.createdAt.slice(0,10))]];
   var sumCells=[[T("Total items"),items.length],[T("Passed"),counts.pass],[T("Failed"),counts.fail],[T("Damaged"),counts.damaged],[T("Not working"),counts.not_working],[T("Not tested"),counts.not_tested],[T("Photos"),items.reduce(function(a,i){return a+i.photos.length},0)]];
   var h='<article dir="'+(P.lang==="ar"?"rtl":"ltr")+'" style="background:#fafafa;color:#171717;border-radius:16px;border:1px solid #e5e5e5;border-top:4px solid #f47a20;padding:1.5rem;font-size:14px">'
     +'<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;flex-wrap:wrap">'
@@ -4013,11 +4031,11 @@ function reportMessage(t){
   var diagnosis=DB.diagnoses.find(function(x){return x.ticketId===t.id});
   var lines;
   if(P.lang==="ar"){
-    lines=["مرحبًا "+(c?c.name.split(" ")[0]:"")+" 👋","تقرير فحص جهازك من ماكنتوش جاهز.","",("الجهاز: "+t.model),("رقم الإصلاح: "+t.ref),("إجمالي عناصر الفحص: "+total),("سليم: "+d.counts.pass+" · يحتاج انتباه: "+issues+" · لم يُفحص: "+d.counts.not_tested)];
+    lines=["مرحبًا "+(c?c.name.split(" ")[0]:"")+" 👋","تقرير فحص جهازك من ماكنتوش جاهز.","",("الجهاز: "+modelDisplayName(t.model,t.modelYear)),("رقم الإصلاح: "+t.ref),("إجمالي عناصر الفحص: "+total),("سليم: "+d.counts.pass+" · يحتاج انتباه: "+issues+" · لم يُفحص: "+d.counts.not_tested)];
     if(diagnosis)lines.push("","التشخيص: "+diagnosis.finding);
     lines.push("","شكرًا لثقتك في ماكنتوش — فرع الدقي، ٧٣ شارع زهراء.");
   } else {
-    lines=["Hi "+(c?c.name.split(" ")[0]:"")+" 👋","Your Macintosh device inspection report is ready.","","Device: "+t.model,"Repair ID: "+t.ref,"Items checked: "+total,"Passed: "+d.counts.pass+" · Needs attention: "+issues+" · Not tested: "+d.counts.not_tested];
+    lines=["Hi "+(c?c.name.split(" ")[0]:"")+" 👋","Your Macintosh device inspection report is ready.","","Device: "+modelDisplayName(t.model,t.modelYear),"Repair ID: "+t.ref,"Items checked: "+total,"Passed: "+d.counts.pass+" · Needs attention: "+issues+" · Not tested: "+d.counts.not_tested];
     if(diagnosis)lines.push("","Diagnosis: "+diagnosis.finding);
     lines.push("","Thank you for trusting Macintosh — Dokki branch, 73 Zahraa Street.");
   }
@@ -4417,6 +4435,8 @@ function startSelfCheck(ticketId){
   SC={phase:"permissions",ticketId:ticketId||null,deviceId:dev?dev.id:null,category:dev?dev.category:(t?t.category:(det&&det.category?det.category:"iPhone")),model:dev?dev.model:(t?t.model:""),
     customModel:"",sameModel:true,stepIdx:0,results:{},perms:{camera:"unknown",microphone:"unknown",battery:"unknown",storage:"unknown"},permBusy:false,submitting:false,auto:null,manualNotes:"",hasDamage:false,deviceInfo:{serial:"",cycles:"",guestEmail:""},emailState:"idle",emailSent:false};
   if(dev&&dev.serialNumber&&dev.serialNumber!=="—")SC.deviceInfo.serial=dev.serialNumber;
+  if(dev&&dev.chargeCycles)SC.deviceInfo.cycles=String(dev.chargeCycles).replace(/[^\d]/g,"");
+  if(!SC.deviceInfo.serial&&t&&t.serialNumber&&t.serialNumber!=="—")SC.deviceInfo.serial=t.serialNumber;
   SCW={touch:{},displayIdx:0,stream:null,micStream:null,raf:0,typed:"",camFacing:"user",camSides:{front:false,rear:false},chargeMsg:"",chargeTimer:null,motionOn:false};
   CUST.view={name:"selfcheck"};render();window.scrollTo(0,0);
 }
@@ -4475,7 +4495,7 @@ function scDevice(){
     var sel=SC.deviceId===d.id;
     h+='<button type="button" aria-pressed="'+sel+'" onclick="SC.deviceId='+d.id+';SC.category=\''+d.category+'\';SC.model=\''+esc(d.model)+'\';render()" class="flex w-full items-center gap-3 rounded-2xl border text-start transition" style="gap:.875rem;padding:1rem;text-align:start;border-color:'+(sel?"var(--color-brand)":"var(--color-line)")+';background:'+(sel?"color-mix(in srgb,var(--color-brand) 8%,transparent)":"var(--color-ink2)")+'">'
       +'<span class="flex items-center justify-center rounded-xl bg-elev text-dim2 shrink-0" style="width:44px;height:44px">'+CategoryIcon(d.category)+'</span>'
-      +'<span class="min-w-0 flex-1"><span class="block truncate text-sm font-semibold text-fog">'+esc(d.model)+'</span><span class="block text-xs text-dim2">'+esc(d.category)+' · '+maskSerial(d.serialNumber)+'</span></span>'
+      +'<span class="min-w-0 flex-1"><span class="block truncate text-sm font-semibold text-fog">'+esc(modelDisplayName(d.model,deviceModelYear(d)))+'</span><span class="block text-xs text-dim2">'+esc(d.category)+' · '+maskSerial(d.serialNumber)+'</span></span>'
       +(sel?'<span class="text-brand shrink-0" style="display:flex">'+ic("checkCircle","")+'</span>':"")+'</button>';
   });
   h+='<p class="text-xs font-medium tracking-wide text-mute" style="margin-top:.25rem">'+T("OR A NEW DEVICE")+'</p>'
@@ -4553,6 +4573,43 @@ function autoRowHtml(c){
   return h;
 }
 /* ---------------- Device info card ----------------
+   Model year + cycle-count availability — NEVER guessed.
+   The browser cannot read the model year, the serial number or the
+   cycle count (no Web API for them on Apple devices), so:
+   • the year is picked ONCE by the person and saved on the device
+     record, then shown everywhere as "Model — Year";
+   • the serial / cycles are pre-filled from the device record when
+     they were saved before (native app / reception / an earlier
+     entry) and stay editable by hand;
+   • the cycles field only exists where the model actually shows it:
+     Macs show it in System Information, iPhone 15+ on iOS 17+
+     shows it in Settings → Battery, older iPhones don't show it at
+     all — there the row says so instead of an empty box. */
+var MODEL_YEARS=[];for(var _my=2026;_my>=2015;_my--)MODEL_YEARS.push(_my);
+function modelDisplayName(model,year){return (model||"")+(year?(" — "+year):"")}
+function deviceModelYear(d){return d&&d.modelYear?(Number(d.modelYear)||null):null}
+function iosMajorVersion(){var det=detectThisDevice();var m=(det.os||"").match(/iOS (\d+)/);return m?Number(m[1]):null}
+function cyclesAvailability(category,model){
+  if(category==="MacBook"||category==="iMac"||category==="Mac mini")return "available";
+  if(category==="iPhone"){
+    var m=(model||"").match(/iPhone\s+(\d+)/);
+    if(m){
+      var gen=Number(m[1]);
+      if(gen>=15){var ios=iosMajorVersion();return ios===null?"unknown":(ios>=17?"available":"unavailable")}
+      return "unavailable";
+    }
+    return "unknown";
+  }
+  return "unknown";
+}
+function scSetModelYear(v){
+  var y=v?Number(v):null;
+  if(SC)SC.modelYear=y;
+  var d=SC&&SC.deviceId?devById(SC.deviceId):null;
+  if(d){d.modelYear=y;saveAll()}
+  render();
+}
+/* Device info card (restored comment):
    One card, shown on the automatic-test screen AND on the end screen:
    device type (auto-detected), live battery % + charging (Battery API,
    refreshed every 5 s while the card is visible), charge cycles
@@ -4581,6 +4638,13 @@ function diRow(label,inner){
 }
 function deviceInfoCardHtml(){
   var di=SC.deviceInfo||(SC.deviceInfo={serial:"",cycles:"",guestEmail:""});
+  /* Pre-fill serial / cycles from the saved device record (they may
+     have come from the native app, reception or an earlier entry) or
+     from the ticket — the browser itself can't read either value. */
+  var devRec=SC.deviceId?devById(SC.deviceId):null;
+  if(!di.serial&&devRec&&devRec.serialNumber&&devRec.serialNumber!=="—")di.serial=devRec.serialNumber;
+  if(!di.serial&&SC.ticketId){var _tk=ticketById(SC.ticketId);if(_tk&&_tk.serialNumber&&_tk.serialNumber!=="—")di.serial=_tk.serialNumber}
+  if(!di.cycles&&devRec&&devRec.chargeCycles)di.cycles=String(devRec.chargeCycles).replace(/[^\d]/g,"");
   /* Pre-fill cycles from the guided battery step when the card is empty. */
   if(!di.cycles){
     var bi=scSteps().findIndex(function(s){return s.key==="battery"});
@@ -4588,13 +4652,21 @@ function deviceInfoCardHtml(){
     if(bv)di.cycles=String(bv).replace(/[^\d]/g,"");
   }
   var model=SC.model||SC.customModel||"";
+  var yr=deviceModelYear(devRec)||SC.modelYear||null;
+  var cycAvail=cyclesAvailability(SC.category,model);
+  var cyclesRow=cycAvail==="unavailable"
+    ?diRow(T("Charge cycles"),esc(T("Not available on this model")))
+    +'<p class="text-xs text-mute" style="margin-top:-.375rem">'+esc(T("This model doesn't show a cycle count in Settings"))+'</p>'
+    :'<div class="kv-row"><dt>'+esc(T("Charge cycles"))+' <span class="text-xs text-mute">· '+esc(T("Manual"))+'</span></dt><dd><input aria-label="'+esc(T("Charge cycles"))+'" class="inp" dir="ltr" style="text-align:start;padding:.375rem .625rem" inputmode="numeric" placeholder="e.g. 412" value="'+attr(di.cycles||"")+'" oninput="scSetCycles(this.value)" onchange="scSaveCycles()" /></dd></div>'
+    +'<p class="text-xs text-mute" style="margin-top:-.375rem">'+esc(T("Enter the charge cycle count from your device settings — iPhone/iPad: Settings → Battery → Battery Health; Mac: System Information → Power. Leave blank if your device doesn't show it."))+'</p>';
   var h='<div class="rounded-2xl border bg-card" style="margin-top:1rem;padding:1rem;border-color:var(--color-line)">'
     +'<p class="text-sm font-semibold text-fog">'+esc(T("Device info"))+'</p>'
     +'<dl style="display:flex;flex-direction:column;gap:.75rem;font-size:14px;margin-top:.75rem">'
-    +diRow(T("Device"),esc(model||T("Unknown device")))
+    +diRow(T("Device"),esc(modelDisplayName(model||T("Unknown device"),yr)))
+    +(devRec&&!yr?'<div class="kv-row"><dt>'+esc(T("Model year"))+'</dt><dd><select aria-label="'+esc(T("Model year"))+'" class="inp" style="padding:.375rem .625rem" onchange="scSetModelYear(this.value)"><option value="">'+esc(T("Select a year"))+'</option>'+MODEL_YEARS.map(function(y){return '<option value="'+y+'">'+y+'</option>'}).join("")+'</select></dd></div>'
+    +'<p class="text-xs text-mute" style="margin-top:-.375rem">'+esc(T("Choose the model year"))+' — '+esc(T("Pick it once — it's saved with this device."))+'</p>':"")
     +diRow(T("Battery"),'<span id="di-battery">'+esc(diBatteryText())+'</span>')
-    +'<div class="kv-row"><dt>'+esc(T("Charge cycles"))+' <span class="text-xs text-mute">· '+esc(T("Manual"))+'</span></dt><dd><input aria-label="'+esc(T("Charge cycles"))+'" class="inp" dir="ltr" style="text-align:start;padding:.375rem .625rem" inputmode="numeric" placeholder="e.g. 412" value="'+attr(di.cycles||"")+'" oninput="scSetCycles(this.value)" onchange="scSaveCycles()" /></dd></div>'
-    +'<p class="text-xs text-mute" style="margin-top:-.375rem">'+esc(T("Enter the charge cycle count from your device settings — iPhone/iPad: Settings → Battery → Battery Health; Mac: System Information → Power. Leave blank if your device doesn't show it."))+'</p>'
+    +cyclesRow
     +'<div class="kv-row"><dt>'+esc(T("Serial number"))+' <span class="text-xs text-mute">· '+esc(T("Manual"))+'</span></dt><dd><span class="flex gap-2" style="gap:.5rem"><input id="di-serial" aria-label="'+esc(T("Serial number"))+'" class="inp" dir="ltr" style="text-align:start;padding:.375rem .625rem;flex:1;min-width:0" placeholder="e.g. C02X…" value="'+attr(di.serial||"")+'" oninput="scSetSerial(this.value)" onchange="scSaveSerial()" /><button type="button" class="btn-g" style="padding:.375rem .75rem;white-space:nowrap" onclick="scPasteSerial()">'+esc(T("Paste"))+'</button><button id="di-copy" type="button" class="btn-g" style="padding:.375rem .75rem;white-space:nowrap" onclick="scCopySerial()">'+esc(T("Copy"))+'</button></span></dd></div>'
     +'<p class="text-xs text-mute" style="margin-top:-.375rem">'+esc(T("Find it on iPhone/iPad in Settings → General → About, or on Mac in the Apple menu → About This Mac — copy it from there."))+'</p>'
     +diRow(T("Bluetooth"),'<span id="di-bt">'+esc(T("Reading…"))+'</span>')
@@ -4646,6 +4718,12 @@ function scSaveCycles(){
   if(bi>=0&&SC.deviceInfo.cycles){
     var cur=SC.results[bi]||{result:null,note:"",photo:null};
     cur.values=cur.values||{};cur.values.cycles=SC.deviceInfo.cycles;SC.results[bi]=cur;
+  }
+  /* Save the cycles on the device record too, so the next check
+     pre-fills them from the record. */
+  if(SC.deviceId&&SC.deviceInfo.cycles){
+    var d=devById(SC.deviceId);
+    if(d){d.chargeCycles=SC.deviceInfo.cycles;saveAll()}
   }
 }
 function scPasteSerial(){
@@ -5182,8 +5260,9 @@ function scWidget(step){
   var w=step.widget;
   if(w==="info"){
     var dev=SC.deviceId?devById(SC.deviceId):null;
-    var rows=[[T("Device"),SC.model||SC.customModel],[T("Category"),T(SC.category)]];
+    var rows=[[T("Device"),modelDisplayName(SC.model||SC.customModel,dev?deviceModelYear(dev):(SC.modelYear||null))],[T("Category"),T(SC.category)]];
     if(dev)rows.push([T("Serial number"),maskSerial(dev.serialNumber)]);
+    if(dev&&deviceModelYear(dev))rows.push([T("Model year"),String(deviceModelYear(dev))]);
     rows.push([T("Browser"),navigator.userAgent.split(")")[0]+")"],[T("Screen"),window.screen.width+" × "+window.screen.height]);
     return '<dl class="rounded-2xl border bg-card" style="padding:1rem;border-color:var(--color-line);display:flex;flex-direction:column;gap:.75rem;font-size:14px">'+kvRows(rows)+'</dl>';
   }
@@ -5394,12 +5473,12 @@ function scSubmit(){
       SC.auto.checks.forEach(function(ch){if(["device","storage","screen"].indexOf(ch.key)===-1)return;items.push({key:"auto-"+ch.key,label:ch.label,method:"auto",result:ch.status==="ok"?"ok":ch.status==="issue"?"issue":ch.status==="na"?"na":"untested",note:ch.detail||"",photo:null})});
       if(SC.manualNotes&&SC.manualNotes.trim())items.push({key:"manual-notes",label:"Manual notes (scratches / cracks / damage)",method:"manual",result:SC.hasDamage?"issue":"ok",note:SC.manualNotes.trim(),photo:null});
     }
-    var scRec={id:nid(),ticketId:ticketId,customerId:isGuestCheck()?null:me().id,deviceId:SC.deviceId,category:SC.category,model:SC.model||SC.customModel.trim(),items:items,createdAt:new Date().toISOString()};
+    var scRec={id:nid(),ticketId:ticketId,customerId:isGuestCheck()?null:me().id,deviceId:SC.deviceId,category:SC.category,model:SC.model||SC.customModel.trim(),modelYear:((SC.deviceId?devById(SC.deviceId):null)||{}).modelYear||SC.modelYear||null,items:items,createdAt:new Date().toISOString()};
     DB.selfChecks.push(scRec);
     if(isGuestCheck()){
       /* Guest check: no account, no ticket yet — create a walk-in ticket
          so the results travel to /api/tickets and show on the dashboard. */
-      var gt={id:nid(),ref:"MC-"+(DB.nextMc++),bookingId:null,customerId:null,deviceId:null,category:scRec.category,model:scRec.model,serialNumber:serialNow||"—",issueDescription:"Self-check from a guest — no account",inspectionType:"full",stage:"device_received",approvalState:"pending",assignedTechnician:"",latestUpdate:"Self-check received from a guest.",guestName:"Guest",createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
+      var gt={id:nid(),ref:"MC-"+(DB.nextMc++),bookingId:null,customerId:null,deviceId:null,category:scRec.category,model:scRec.model,modelYear:scRec.modelYear||null,serialNumber:serialNow||"—",issueDescription:"Self-check from a guest — no account",inspectionType:"full",stage:"device_received",approvalState:"pending",assignedTechnician:"",latestUpdate:"Self-check received from a guest.",guestName:"Guest",createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
       gt.selfCheck={model:scRec.model,items:scRec.items.map(function(it){return {key:it.key,label:it.label,method:it.method,result:it.result,note:it.note||""}}),createdAt:scRec.createdAt};
       DB.tickets.push(gt);scRec.ticketId=gt.id;ticketId=gt.id;
       pushTicketToApi(gt);
@@ -5409,7 +5488,7 @@ function scSubmit(){
          ticket so the results actually reach the dashboard (and the
          emailed / downloaded report has a real ref) — same as the
          guest walk-in, but owned by the customer. */
-      var nt={id:nid(),ref:"MC-"+(DB.nextMc++),bookingId:null,customerId:me().id,deviceId:SC.deviceId,category:scRec.category,model:scRec.model,serialNumber:serialNow||(SC.deviceId?(devById(SC.deviceId)||{}).serialNumber:"")||"—",issueDescription:"Self-check results",inspectionType:"full",stage:"device_received",approvalState:"pending",assignedTechnician:"",latestUpdate:"Self-check received.",createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
+      var nt={id:nid(),ref:"MC-"+(DB.nextMc++),bookingId:null,customerId:me().id,deviceId:SC.deviceId,category:scRec.category,model:scRec.model,modelYear:scRec.modelYear||null,serialNumber:serialNow||(SC.deviceId?(devById(SC.deviceId)||{}).serialNumber:"")||"—",issueDescription:"Self-check results",inspectionType:"full",stage:"device_received",approvalState:"pending",assignedTechnician:"",latestUpdate:"Self-check received.",createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
       nt.selfCheck={model:scRec.model,items:scRec.items.map(function(it){return {key:it.key,label:it.label,method:it.method,result:it.result,note:it.note||""}}),createdAt:scRec.createdAt};
       DB.tickets.push(nt);scRec.ticketId=nt.id;ticketId=nt.id;
       pushTicketToApi(nt);
@@ -5478,7 +5557,7 @@ function scSendReportEmail(){
   });
   fetch("/api/send-report",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
     to:to,ticketRef:t.ref,customerName:isGuestCheck()?"Guest":(me()?me().name:""),
-    model:sc?sc.model:(SC.model||SC.customModel||""),stage:"Self-check",issue:"",
+    model:sc?sc.model:(SC.model||SC.customModel||""),modelYear:sc?sc.modelYear:(SC.modelYear||null),stage:"Self-check",issue:"",
     checklist:checklist,diagnosis:"",fee:"",notes:SC.manualNotes||"",signature:""
   })}).then(function(r){return r.json().catch(function(){return null})}).then(function(d){
     SC.emailState=(d&&d.ok)?"sent":"failed";if(d&&d.ok)SC.emailSent=true;render();
@@ -6186,7 +6265,7 @@ function custDetailModal(id){
   var devs=DB.devices.filter(function(d){return d.customerId===id});
   var tks=DB.tickets.filter(function(t){return t.customerId===id});
   var body='<dl style="display:flex;flex-direction:column;gap:.75rem;font-size:14px">'+kvRows([[T("Phone"),c.phone],[T("WhatsApp"),c.whatsapp],[T("Email address"),c.email||T("Not set")],[T("Language"),c.language==="ar"?"العربية":"English"],[T("Joined"),fmtDate(c.createdAt.slice(0,10))]])+'</dl>'
-    +(devs.length?'<p class="text-sm font-semibold text-fog" style="margin-top:1.25rem;margin-bottom:.5rem">'+T("Devices")+'</p>'+devs.map(function(d){return '<p class="text-sm text-dim2">'+esc(d.model)+' · '+maskSerial(d.serialNumber)+'</p>'}).join(""):"")
+    +(devs.length?'<p class="text-sm font-semibold text-fog" style="margin-top:1.25rem;margin-bottom:.5rem">'+T("Devices")+'</p>'+devs.map(function(d){return '<p class="text-sm text-dim2">'+esc(modelDisplayName(d.model,deviceModelYear(d)))+' · '+maskSerial(d.serialNumber)+'</p>'}).join(""):"")
     +(tks.length?'<p class="text-sm font-semibold text-fog" style="margin-top:1.25rem;margin-bottom:.5rem">'+T("Tickets")+'</p>'+tks.map(function(t){return '<p class="text-sm text-dim2">'+esc(t.ref)+' — '+esc(stageLabel(t.stage))+'</p>'}).join(""):"");
   openModal(modalShell(c.name,body));
 }
@@ -6570,7 +6649,7 @@ function resolveThisDevice(){
   if(exact){det.deviceId=exact.id;det.state="matched";det.confidence="high";}
   else if(likely){det.deviceId=likely.id;det.state="matched";det.confidence="medium";}
   else if(det.category&&det.modelGuess){
-    var nd={id:nid(),customerId:me().id,category:det.category,model:det.modelGuess,serialNumber:"—",purchaseDate:null,warrantyStatus:null,autoDetected:true,createdAt:new Date().toISOString()};
+    var nd={id:nid(),customerId:me().id,category:det.category,model:det.modelGuess,serialNumber:"—",purchaseDate:null,warrantyStatus:null,modelYear:null,chargeCycles:"",autoDetected:true,createdAt:new Date().toISOString()};
     DB.devices.push(nd);saveAll();
     det.deviceId=nd.id;det.state="registered";det.confidence="medium";
   } else if(det.category&&devs.length===0){
@@ -6579,7 +6658,7 @@ function resolveThisDevice(){
        first device — no empty screen, no manual "add your device" step.
        Best-known name: model guess, else family, else category. */
     var model0=det.modelGuess||det.family||det.category;
-    var nd0={id:nid(),customerId:me().id,category:det.category,model:model0,serialNumber:"—",purchaseDate:null,warrantyStatus:null,autoDetected:true,createdAt:new Date().toISOString()};
+    var nd0={id:nid(),customerId:me().id,category:det.category,model:model0,serialNumber:"—",purchaseDate:null,warrantyStatus:null,modelYear:null,chargeCycles:"",autoDetected:true,createdAt:new Date().toISOString()};
     DB.devices.push(nd0);saveAll();
     det.deviceId=nd0.id;det.state="registered";det.confidence="medium";
   } else if(det.category){
@@ -6595,7 +6674,7 @@ function confirmThisDevice(){
   if(det.candidate){det.deviceId=det.candidate.id;det.state="matched";det.confidence="medium";}
   else if(det.category){
     var model=det.modelGuess||det.family||det.category;
-    var nd={id:nid(),customerId:me().id,category:det.category,model:model,serialNumber:"—",purchaseDate:null,warrantyStatus:null,autoDetected:true,createdAt:new Date().toISOString()};
+    var nd={id:nid(),customerId:me().id,category:det.category,model:model,serialNumber:"—",purchaseDate:null,warrantyStatus:null,modelYear:null,chargeCycles:"",autoDetected:true,createdAt:new Date().toISOString()};
     DB.devices.push(nd);saveAll();
     det.deviceId=nd.id;det.state="registered";det.confidence="medium";
   }
@@ -6608,7 +6687,7 @@ function thisDeviceCard(){
   if((det.state==="matched"||det.state==="registered")&&dev){
     return '<section class="rounded-2xl border bg-card" style="padding:1rem;border-color:var(--color-line)">'
       +'<div class="flex items-center gap-3"><span class="flex items-center justify-center rounded-xl bg-elev text-dim2 shrink-0" style="width:44px;height:44px">'+CategoryIcon(dev.category)+'</span>'
-      +'<span class="min-w-0 flex-1"><span class="block text-sm font-semibold text-fog">'+T("This device")+': '+esc(dev.model)+'</span><span class="block text-xs text-dim2">'+esc(info)+'</span></span>'
+      +'<span class="min-w-0 flex-1"><span class="block text-sm font-semibold text-fog">'+T("This device")+': '+esc(modelDisplayName(dev.model,deviceModelYear(dev)))+'</span><span class="block text-xs text-dim2">'+esc(info)+'</span></span>'
       +(det.state==="registered"?Badge(T("Registered automatically"),"brand"):"")+'</div>'
       +'<p class="text-xs text-dim2" style="margin-top:.5rem">'+(det.state==="registered"?T("We registered this device automatically — it is now in your devices."):T("Detected automatically — no need to pick it by hand."))+'</p>'
       +'<div class="flex gap-2" style="margin-top:.75rem">'
@@ -6645,6 +6724,7 @@ function startDetectedCheck(mode){
   var dev=det.deviceId?devById(det.deviceId):null;
   SC={phase:mode==="auto"?"autotest":"manual",ticketId:null,deviceId:dev?dev.id:null,category:dev?dev.category:(det.category||"iPhone"),model:dev?dev.model:(det.modelGuess||det.family||""),customModel:"",sameModel:true,stepIdx:0,results:{},perms:{camera:"unknown",microphone:"unknown",battery:"unknown",storage:"unknown"},permBusy:false,submitting:false,auto:{running:false,done:false,checks:AUTO_KEYS.map(autoCheckDef),streams:[]},manualNotes:"",hasDamage:false,fromManual:mode==="manual",fromAuto:false,autoStart:mode==="auto",deviceInfo:{serial:"",cycles:"",guestEmail:""},emailState:"idle",emailSent:false};
   if(dev&&dev.serialNumber&&dev.serialNumber!=="—")SC.deviceInfo.serial=dev.serialNumber;
+  if(dev&&dev.chargeCycles)SC.deviceInfo.cycles=String(dev.chargeCycles).replace(/[^\d]/g,"");
   SCW={touch:{},displayIdx:0,stream:null,micStream:null,raf:0,typed:"",camFacing:"user",camSides:{front:false,rear:false},chargeMsg:"",chargeTimer:null,motionOn:false};
   CUST.view={name:"selfcheck"};render();window.scrollTo(0,0);
 }
