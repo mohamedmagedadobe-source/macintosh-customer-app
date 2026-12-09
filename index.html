@@ -469,6 +469,20 @@ var AR = {
   "Serial number": "الرقم التسلسلي",
   "Serial Number": "الرقم التسلسلي",
   "Serial": "الرقم التسلسلي",
+  "Serial number (manual)": "السيريال نمبر (يدوي)",
+  "Find it on iPhone/iPad in Settings → General → About, or on Mac in the Apple menu → About This Mac — copy it from there.": "هتلاقيه على الآيفون/الآيباد في الإعدادات ← عام ← حول، وعلى الماك في قائمة آبل ← حول هذا الماك — انسخه من هناك.",
+  "Enter the charge cycle count from your device settings — iPhone/iPad: Settings → Battery → Battery Health; Mac: System Information → Power. Leave blank if your device doesn't show it.": "اكتب عدد دورات الشحن من إعدادات جهازك — آيفون/آيباد: الإعدادات ← البطارية ← صحة البطارية؛ ماك: معلومات النظام ← الطاقة. سيبه فاضي لو جهازك مش بيظهره.",
+  "Paste": "لصق",
+  "Copied": "اتنسخ",
+  "Reading…": "جاري القراءة…",
+  "Not entered yet": "لسه متدخلش",
+  "Send to Email": "إرسال على الإيميل",
+  "Save PDF": "حفظ PDF",
+  "Report sent to your email": "تم إرسال التقرير على إيميلك",
+  "Couldn't send the email — try again.": "تعذّر إرسال الإيميل — حاول تاني.",
+  "Resend": "إعادة الإرسال",
+  "The report will be sent to": "التقرير هيتبعت على",
+  "Enter your email to receive the report": "اكتب إيميلك عشان نبعتلك التقرير",
   "Purchase date (optional)": "تاريخ الشراء (اختياري)",
   "Warranty information (optional)": "معلومات الضمان (اختياري)",
   "Save Changes": "حفظ التغييرات",
@@ -1928,7 +1942,7 @@ function ThemeToggle(cls){
 /* ---------------- shared UI (ui.tsx) ---------------- */
 function PrimaryBtn(inner,opts){
   opts=opts||{};
-  return '<button type="'+(opts.type||"button")+'" '+(opts.onclick?'onclick="'+opts.onclick+'"':"")+' '+(opts.disabled?"disabled":"")+' class="btn-p '+(opts.cls||"")+'" '+(opts.style?'style="'+opts.style+'"':"")+'>'+inner+'</button>';
+  return '<button type="'+(opts.type||"button")+'" '+(opts.id?'id="'+opts.id+'"':"")+' '+(opts.onclick?'onclick="'+opts.onclick+'"':"")+' '+(opts.disabled?"disabled":"")+' class="btn-p '+(opts.cls||"")+'" '+(opts.style?'style="'+opts.style+'"':"")+'>'+inner+'</button>';
 }
 function GhostBtn(inner,opts){
   opts=opts||{};
@@ -4390,7 +4404,7 @@ var SCW={touch:{},displayIdx:0,stream:null,micStream:null,raf:0,typed:"",camFaci
 function isGuestCheck(){return SES.guestCheck===true}
 function startGuestCheck(){
   var det=detectThisDevice();
-  SC={phase:"permissions",ticketId:null,deviceId:null,category:det.category||"iPhone",model:det.modelGuess||"",customModel:"",sameModel:!!det.modelGuess,stepIdx:0,results:{},perms:{camera:"unknown",microphone:"unknown",battery:"unknown",storage:"unknown"},permBusy:false,submitting:false,auto:null,manualNotes:"",hasDamage:false,guest:true};
+  SC={phase:"permissions",ticketId:null,deviceId:null,category:det.category||"iPhone",model:det.modelGuess||"",customModel:"",sameModel:!!det.modelGuess,stepIdx:0,results:{},perms:{camera:"unknown",microphone:"unknown",battery:"unknown",storage:"unknown"},permBusy:false,submitting:false,auto:null,manualNotes:"",hasDamage:false,guest:true,deviceInfo:{serial:"",cycles:"",guestEmail:""},emailState:"idle",emailSent:false};
   SCW={touch:{},displayIdx:0,stream:null,micStream:null,raf:0,typed:"",camFacing:"user",camSides:{front:false,rear:false},chargeMsg:"",chargeTimer:null,motionOn:false};
   SES.guestCheck=true;CUST.view={name:"selfcheck"};render();window.scrollTo(0,0);
 }
@@ -4401,7 +4415,8 @@ function startSelfCheck(ticketId){
   var det=null;
   if(!t){det=resolveThisDevice();if(det.deviceId)dev=devById(det.deviceId);}
   SC={phase:"permissions",ticketId:ticketId||null,deviceId:dev?dev.id:null,category:dev?dev.category:(t?t.category:(det&&det.category?det.category:"iPhone")),model:dev?dev.model:(t?t.model:""),
-    customModel:"",sameModel:true,stepIdx:0,results:{},perms:{camera:"unknown",microphone:"unknown",battery:"unknown",storage:"unknown"},permBusy:false,submitting:false,auto:null,manualNotes:"",hasDamage:false};
+    customModel:"",sameModel:true,stepIdx:0,results:{},perms:{camera:"unknown",microphone:"unknown",battery:"unknown",storage:"unknown"},permBusy:false,submitting:false,auto:null,manualNotes:"",hasDamage:false,deviceInfo:{serial:"",cycles:"",guestEmail:""},emailState:"idle",emailSent:false};
+  if(dev&&dev.serialNumber&&dev.serialNumber!=="—")SC.deviceInfo.serial=dev.serialNumber;
   SCW={touch:{},displayIdx:0,stream:null,micStream:null,raf:0,typed:"",camFacing:"user",camSides:{front:false,rear:false},chargeMsg:"",chargeTimer:null,motionOn:false};
   CUST.view={name:"selfcheck"};render();window.scrollTo(0,0);
 }
@@ -4537,6 +4552,114 @@ function autoRowHtml(c){
   h+='</span></div>';
   return h;
 }
+/* ---------------- Device info card ----------------
+   One card, shown on the automatic-test screen AND on the end screen:
+   device type (auto-detected), live battery % + charging (Battery API,
+   refreshed every 5 s while the card is visible), charge cycles
+   (MANUAL — the browser cannot read them, never invented), serial
+   number (MANUAL — no browser API reads it, Apple blocks it; typed
+   from Settings, pre-filled from the saved device when known),
+   Bluetooth availability, Wi-Fi and network (navigator.connection).
+   Inputs only write into SC.deviceInfo — they never re-render, so
+   typing never loses focus. Serial/cycles are saved with the device
+   (scSaveSerial / scSaveCycles) and travel in the report/email. */
+function diConnText(){
+  var conn={};try{conn=navigator.connection||{}}catch(e){}
+  var parts=[];
+  if(conn.effectiveType)parts.push(conn.effectiveType);
+  if(conn.downlink)parts.push("~"+conn.downlink+" Mbps");
+  if(conn.rtt)parts.push(conn.rtt+" ms");
+  return parts.join(" · ");
+}
+function diBatteryText(){
+  var b=SC.auto?SC.auto.checks.find(function(x){return x.key==="battery"}):null;
+  if(b&&b.detail)return b.detail;
+  return T("Reading…");
+}
+function diRow(label,inner){
+  return '<div class="kv-row"><dt>'+esc(label)+'</dt><dd>'+inner+'</dd></div>';
+}
+function deviceInfoCardHtml(){
+  var di=SC.deviceInfo||(SC.deviceInfo={serial:"",cycles:"",guestEmail:""});
+  /* Pre-fill cycles from the guided battery step when the card is empty. */
+  if(!di.cycles){
+    var bi=scSteps().findIndex(function(s){return s.key==="battery"});
+    var bv=bi>=0&&SC.results[bi]&&SC.results[bi].values?SC.results[bi].values.cycles:"";
+    if(bv)di.cycles=String(bv).replace(/[^\d]/g,"");
+  }
+  var model=SC.model||SC.customModel||"";
+  var h='<div class="rounded-2xl border bg-card" style="margin-top:1rem;padding:1rem;border-color:var(--color-line)">'
+    +'<p class="text-sm font-semibold text-fog">'+esc(T("Device info"))+'</p>'
+    +'<dl style="display:flex;flex-direction:column;gap:.75rem;font-size:14px;margin-top:.75rem">'
+    +diRow(T("Device"),esc(model||T("Unknown device")))
+    +diRow(T("Battery"),'<span id="di-battery">'+esc(diBatteryText())+'</span>')
+    +'<div class="kv-row"><dt>'+esc(T("Charge cycles"))+' <span class="text-xs text-mute">· '+esc(T("Manual"))+'</span></dt><dd><input aria-label="'+esc(T("Charge cycles"))+'" class="inp" dir="ltr" style="text-align:start;padding:.375rem .625rem" inputmode="numeric" placeholder="e.g. 412" value="'+attr(di.cycles||"")+'" oninput="scSetCycles(this.value)" onchange="scSaveCycles()" /></dd></div>'
+    +'<p class="text-xs text-mute" style="margin-top:-.375rem">'+esc(T("Enter the charge cycle count from your device settings — iPhone/iPad: Settings → Battery → Battery Health; Mac: System Information → Power. Leave blank if your device doesn't show it."))+'</p>'
+    +'<div class="kv-row"><dt>'+esc(T("Serial number"))+' <span class="text-xs text-mute">· '+esc(T("Manual"))+'</span></dt><dd><span class="flex gap-2" style="gap:.5rem"><input id="di-serial" aria-label="'+esc(T("Serial number"))+'" class="inp" dir="ltr" style="text-align:start;padding:.375rem .625rem;flex:1;min-width:0" placeholder="e.g. C02X…" value="'+attr(di.serial||"")+'" oninput="scSetSerial(this.value)" onchange="scSaveSerial()" /><button type="button" class="btn-g" style="padding:.375rem .75rem;white-space:nowrap" onclick="scPasteSerial()">'+esc(T("Paste"))+'</button><button id="di-copy" type="button" class="btn-g" style="padding:.375rem .75rem;white-space:nowrap" onclick="scCopySerial()">'+esc(T("Copy"))+'</button></span></dd></div>'
+    +'<p class="text-xs text-mute" style="margin-top:-.375rem">'+esc(T("Find it on iPhone/iPad in Settings → General → About, or on Mac in the Apple menu → About This Mac — copy it from there."))+'</p>'
+    +diRow(T("Bluetooth"),'<span id="di-bt">'+esc(T("Reading…"))+'</span>')
+    +diRow(T("Wi-Fi"),'<span id="di-wifi">'+esc(navigator.onLine?diConnText()||T("Online"):T("Offline"))+'</span>')
+    +diRow(T("Network"),'<span id="di-net">'+esc(navigator.onLine?T("Online")+(diConnText()?" · "+diConnText():""):T("Offline"))+'</span>')
+    +'</dl></div>';
+  return h;
+}
+/* Live refresh of the card's measured rows (battery / bluetooth /
+   wi-fi / network) — direct DOM writes, no re-render, so typing in
+   the serial/cycles inputs is never interrupted. */
+var DI_TIMER=null;
+function refreshDeviceInfoLive(){
+  var el=document.getElementById("di-battery");
+  if(el){
+    if(navigator.getBattery){navigator.getBattery().then(function(b){var e=document.getElementById("di-battery");if(e)e.textContent=Math.round(b.level*100)+"% · "+(b.charging?T("Charging"):T("Not charging"))}).catch(function(){var e=document.getElementById("di-battery");if(e)e.textContent=T("Battery info isn't available in this browser.")})}
+    else el.textContent=T("Battery info isn't available in this browser.");
+  }
+  var bt=document.getElementById("di-bt");
+  if(bt){
+    if(SC.deviceInfo&&SC.deviceInfo.bt){bt.textContent=SC.deviceInfo.bt}
+    else if(navigator.bluetooth&&navigator.bluetooth.getAvailability){navigator.bluetooth.getAvailability().then(function(av){if(!SC.deviceInfo)SC.deviceInfo={serial:"",cycles:"",guestEmail:""};SC.deviceInfo.bt=av?T("Bluetooth is available"):T("Bluetooth is off or unavailable");var e=document.getElementById("di-bt");if(e)e.textContent=SC.deviceInfo.bt}).catch(function(){var e=document.getElementById("di-bt");if(e)e.textContent=T("Bluetooth check isn't available in this browser")})}
+    else bt.textContent=T("Bluetooth check isn't available in this browser");
+  }
+  var wf=document.getElementById("di-wifi");if(wf)wf.textContent=navigator.onLine?diConnText()||T("Online"):T("Offline");
+  var nt=document.getElementById("di-net");if(nt)nt.textContent=navigator.onLine?T("Online")+(diConnText()?" · "+diConnText():""):T("Offline");
+}
+function diLiveTick(){
+  if(!SC||(SC.phase!=="autotest"&&SC.phase!=="done")){if(DI_TIMER){clearInterval(DI_TIMER);DI_TIMER=null}return}
+  refreshDeviceInfoLive();
+}
+function scSetSerial(v){
+  if(!SC.deviceInfo)SC.deviceInfo={serial:"",cycles:"",guestEmail:""};
+  SC.deviceInfo.serial=String(v||"").toUpperCase().replace(/\s+/g,"");
+}
+function scSaveSerial(){
+  scSetSerial(SC.deviceInfo?SC.deviceInfo.serial:"");
+  if(!SC.deviceId||!SC.deviceInfo.serial)return;
+  var d=devById(SC.deviceId);
+  if(d&&d.serialNumber!==SC.deviceInfo.serial){d.serialNumber=SC.deviceInfo.serial;saveAll()}
+}
+function scSetCycles(v){
+  if(!SC.deviceInfo)SC.deviceInfo={serial:"",cycles:"",guestEmail:""};
+  SC.deviceInfo.cycles=String(v||"").replace(/[^\d]/g,"");
+}
+function scSaveCycles(){
+  scSetCycles(SC.deviceInfo?SC.deviceInfo.cycles:"");
+  var bi=scSteps().findIndex(function(s){return s.key==="battery"});
+  if(bi>=0&&SC.deviceInfo.cycles){
+    var cur=SC.results[bi]||{result:null,note:"",photo:null};
+    cur.values=cur.values||{};cur.values.cycles=SC.deviceInfo.cycles;SC.results[bi]=cur;
+  }
+}
+function scPasteSerial(){
+  var inp=document.getElementById("di-serial");
+  var apply=function(txt){if(!txt)return;scSetSerial(txt);if(inp)inp.value=SC.deviceInfo.serial;scSaveSerial()};
+  if(navigator.clipboard&&navigator.clipboard.readText){navigator.clipboard.readText().then(apply).catch(function(){if(inp)inp.focus()})}
+  else if(inp)inp.focus();
+}
+function scCopySerial(){
+  var v=(SC.deviceInfo&&SC.deviceInfo.serial)||"";
+  if(!v)return;
+  var done=function(){var b=document.getElementById("di-copy");if(b){var old=b.textContent;b.textContent=T("Copied");setTimeout(function(){b.textContent=old},1500)}};
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(v).then(done).catch(function(){})}
+}
 /* Direct send path (2026-12-09 live-test fix): automatic test -> review
    -> send. The manual checks are an option, never a gate — the review's
    Back button returns to where the send started (auto test, or the
@@ -4553,6 +4676,7 @@ function scAutoTest(){
   var a=SC.auto||{checks:[],running:false,done:false};
   var h='<div>'+scHead(T("Automatic test"),T("The app tests the camera, mic, speakers, screen, battery, storage and network by itself — allow the permissions it asks for so it can check them."))
     +'<p class="text-xs text-dim2" style="margin-top:.75rem">'+T("Green = working · Red = not working · Yellow = couldn't determine")+'</p>'
+    +deviceInfoCardHtml()
     +'<div class="rounded-2xl border bg-card" style="margin-top:.75rem;padding:0 1rem;border-color:var(--color-line)">'+a.checks.map(autoRowHtml).join("")+'</div>';
   if(!a.running&&!a.done)h+='<div style="margin-top:1.25rem">'+PrimaryBtn(T("Start automatic test"),{cls:"w-full",onclick:"runAutoTest()"})+'</div>';
   if(a.running)h+='<p class="text-center text-sm text-dim2" style="margin-top:1rem">'+T("Testing…")+'</p>';
@@ -5253,8 +5377,11 @@ function scSubmit(){
   SC.submitting=true;render();
   setTimeout(function(){
     try{
+    scSaveSerial();scSaveCycles();
+    var serialNow=(SC.deviceInfo&&SC.deviceInfo.serial)||"";
     var steps=scSteps();
     var items=steps.map(function(s,i){var r0=SC.results[i]||{};var eff=scEffectiveResult(i,s)||{result:"untested",note:""};var r={result:eff.result,note:eff.note||r0.note||"",photo:r0.photo||null,values:r0.values};var note=r.note||"";if(r.values){var vs=Object.keys(r.values).filter(function(k){return String(r.values[k]||"").trim()!==""}).map(function(k){var f=(s.fields||[]).find(function(x){return x.key===k});return (f?f.label:k)+": "+r.values[k]});if(vs.length)note=(note?note+" — ":"")+vs.join("; ")}if(eff.auto&&note.indexOf("Battery health")<0&&s.key==="battery")note=(note?note+" · ":"")+T("Battery health % and cycles aren't measurable from the browser");return {key:s.key,label:s.label,method:s.method,result:r.result,note:note,photo:r.photo||null}});
+    items.push({key:"serial",label:"Serial Number",method:"manual",result:serialNow?"ok":"untested",note:serialNow||T("Not entered yet"),photo:null});
     var ticketId=SC.ticketId;
     if(!ticketId&&SC.deviceId&&!isGuestCheck()){
       var t=myTickets().find(function(x){return x.deviceId===SC.deviceId&&x.stage!=="delivered"});
@@ -5272,10 +5399,20 @@ function scSubmit(){
     if(isGuestCheck()){
       /* Guest check: no account, no ticket yet — create a walk-in ticket
          so the results travel to /api/tickets and show on the dashboard. */
-      var gt={id:nid(),ref:"MC-"+(DB.nextMc++),bookingId:null,customerId:null,deviceId:null,category:scRec.category,model:scRec.model,serialNumber:"—",issueDescription:"Self-check from a guest — no account",inspectionType:"full",stage:"device_received",approvalState:"pending",assignedTechnician:"",latestUpdate:"Self-check received from a guest.",guestName:"Guest",createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
+      var gt={id:nid(),ref:"MC-"+(DB.nextMc++),bookingId:null,customerId:null,deviceId:null,category:scRec.category,model:scRec.model,serialNumber:serialNow||"—",issueDescription:"Self-check from a guest — no account",inspectionType:"full",stage:"device_received",approvalState:"pending",assignedTechnician:"",latestUpdate:"Self-check received from a guest.",guestName:"Guest",createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
       gt.selfCheck={model:scRec.model,items:scRec.items.map(function(it){return {key:it.key,label:it.label,method:it.method,result:it.result,note:it.note||""}}),createdAt:scRec.createdAt};
       DB.tickets.push(gt);scRec.ticketId=gt.id;ticketId=gt.id;
       pushTicketToApi(gt);
+    }
+    if(!ticketId&&!isGuestCheck()){
+      /* Logged-in check with no active ticket: create the reception
+         ticket so the results actually reach the dashboard (and the
+         emailed / downloaded report has a real ref) — same as the
+         guest walk-in, but owned by the customer. */
+      var nt={id:nid(),ref:"MC-"+(DB.nextMc++),bookingId:null,customerId:me().id,deviceId:SC.deviceId,category:scRec.category,model:scRec.model,serialNumber:serialNow||(SC.deviceId?(devById(SC.deviceId)||{}).serialNumber:"")||"—",issueDescription:"Self-check results",inspectionType:"full",stage:"device_received",approvalState:"pending",assignedTechnician:"",latestUpdate:"Self-check received.",createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
+      nt.selfCheck={model:scRec.model,items:scRec.items.map(function(it){return {key:it.key,label:it.label,method:it.method,result:it.result,note:it.note||""}}),createdAt:scRec.createdAt};
+      DB.tickets.push(nt);scRec.ticketId=nt.id;ticketId=nt.id;
+      pushTicketToApi(nt);
     }
     SC.lastSelfCheckId=scRec.id;SC.lastSelfCheckTicketId=ticketId||null;
     /* Attach the auto-test results + manual notes to the ticket itself
@@ -5296,16 +5433,70 @@ function scSubmit(){
 function scDone(){
   var hasTicket=!isGuestCheck()&&(!!SC.ticketId||myTickets().some(function(x){return x.deviceId===SC.deviceId&&x.stage!=="delivered"}));
   var tid=isGuestCheck()?null:(SC.ticketId||(SC.deviceId?(myTickets().find(function(x){return x.deviceId===SC.deviceId&&x.stage!=="delivered"})||{}).id:null));
+  if(!SC.deviceInfo)SC.deviceInfo={serial:"",cycles:"",guestEmail:""};
+  var emailTo=isGuestCheck()?(SC.deviceInfo.guestEmail||""):(me()?me().email:"");
+  var emailOk=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTo||"");
   return '<div class="flex flex-col items-center text-center" style="padding-top:2.5rem">'
     +'<span class="flex items-center justify-center rounded-full bg-ok-15 text-ok" style="width:64px;height:64px">'+ic("checkCircle","",1.8)+'</span>'
     +'<h1 class="font-bold tracking-tight text-fog" style="margin-top:1.25rem;font-size:24px">'+T("Self-check sent")+'</h1>'
-    +'<p class="text-sm leading-relaxed text-dim2" style="margin-top:.375rem;max-width:22rem">'+T("Reception can now see your results. Bring your device to the Dokki branch and the team will take it from there.")+'</p>'
-    +'<div class="flex w-full flex-col" style="margin-top:1.75rem;gap:.625rem">'
+    +'<div class="w-full" style="text-align:start">'+deviceInfoCardHtml()+'</div>'
+    +(SC.emailState==="sent"?'<p class="text-sm font-semibold" style="color:var(--color-ok);margin-top:1rem">✓ '+esc(T("Report sent to your email"))+'</p>':"")
+    +(SC.emailState==="failed"?'<p class="text-sm font-semibold" style="color:var(--color-err);margin-top:1rem">'+esc(T("Couldn't send the email — try again."))+'</p>':"")
+    +(isGuestCheck()?'<div class="w-full" style="margin-top:1rem;text-align:start">'+Field(T("Email address"),'<input type="email" dir="ltr" aria-label="'+esc(T("Email address"))+'" class="inp" style="text-align:start" placeholder="name@example.com" value="'+attr(SC.deviceInfo.guestEmail||"")+'" oninput="scGuestEmailInput(this.value)" />')+'<p class="text-xs text-mute" style="margin-top:.375rem">'+esc(T("Enter your email to receive the report"))+'</p></div>'
+    :'<p class="text-xs text-dim2" style="margin-top:1rem">'+esc(T("The report will be sent to"))+': <b dir="ltr">'+esc(emailTo||"")+'</b></p>')
+    +'<div class="flex w-full flex-col" style="margin-top:1.25rem;gap:.625rem">'
     +(SC.lastSelfCheckId?PrimaryBtn(T("View Device Check"),{cls:"w-full",onclick:"openDeviceCheck({selfCheckId:"+SC.lastSelfCheckId+"})"})
       :tid?PrimaryBtn(T("View Device Check"),{cls:"w-full",onclick:"openDeviceCheck({ticketId:"+tid+"})"}):"")
+    +PrimaryBtn(SC.emailState==="sending"?T("Sending…"):(SC.emailSent?T("Resend"):T("Send to Email")),{cls:"w-full",id:"sc-email-btn",disabled:SC.emailState==="sending"||!emailOk,onclick:"scSendReportEmail()"})
+    +GhostBtn(T("Save PDF"),{cls:"w-full",onclick:"scSaveReportPdf()"})
     +GhostBtn(T("Back to Home"),{cls:"w-full",onclick:isGuestCheck()?"exitGuestCheck()":"SC=null;custTab('home')"})+'</div></div>';
 }
+/* Manual report delivery from the end screen (2026-12-09 correction:
+   NO automatic email — the customer chooses). Send to Email posts the
+   designed report (same /api/send-report channel the dashboard uses,
+   same Gmail SMTP + PDF) to the customer's account email, or to the
+   guest email typed on this screen. Manual resend is always allowed.
+   Save PDF downloads the inspection report (same download the report
+   view uses); with no ticket it falls back to the browser print
+   dialog, where "Save as PDF" is one tap. */
+function scGuestEmailInput(v){
+  if(!SC.deviceInfo)SC.deviceInfo={serial:"",cycles:"",guestEmail:""};
+  SC.deviceInfo.guestEmail=v;
+  var b=document.getElementById("sc-email-btn");
+  if(b)b.disabled=!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v||"");
+}
+function scSendReportEmail(){
+  if(!SC||SC.emailState==="sending")return;
+  var sc=DB.selfChecks.find(function(x){return x.id===SC.lastSelfCheckId});
+  var t=SC.lastSelfCheckTicketId?ticketById(SC.lastSelfCheckTicketId):null;
+  var to=isGuestCheck()?((SC.deviceInfo&&SC.deviceInfo.guestEmail)||""):(me()?me().email:"");
+  if(!to||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)||!t||!t.ref){SC.emailState="failed";render();return}
+  SC.emailState="sending";render();
+  var resMap={ok:"شغال",issue:"مش شغال",na:"لا ينطبق",untested:"مش قادر يتحدد"};
+  var checklist=(sc?sc.items:[]).map(function(it){
+    return {item:T(it.label),result:resMap[it.result]||"مش قادر يتحدد",note:it.note||""};
+  });
+  fetch("/api/send-report",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+    to:to,ticketRef:t.ref,customerName:isGuestCheck()?"Guest":(me()?me().name:""),
+    model:sc?sc.model:(SC.model||SC.customModel||""),stage:"Self-check",issue:"",
+    checklist:checklist,diagnosis:"",fee:"",notes:SC.manualNotes||"",signature:""
+  })}).then(function(r){return r.json().catch(function(){return null})}).then(function(d){
+    SC.emailState=(d&&d.ok)?"sent":"failed";if(d&&d.ok)SC.emailSent=true;render();
+  }).catch(function(){SC.emailState="failed";render()});
+}
+function scSaveReportPdf(){
+  if(!SC)return;
+  var tid=SC.lastSelfCheckTicketId;
+  if(tid){downloadReportHtml(tid);return}
+  window.print();
+}
 function initSelfCheckFx(){
+  /* Device-info card live refresh (battery / bluetooth / wi-fi /
+     network) while the card is visible — autotest or end screen. */
+  if(SC&&(SC.phase==="autotest"||SC.phase==="done")){
+    refreshDeviceInfoLive();
+    if(!DI_TIMER)DI_TIMER=setInterval(diLiveTick,5000);
+  } else if(DI_TIMER){clearInterval(DI_TIMER);DI_TIMER=null}
   if(SC&&SC.phase==="autotest"&&SC.auto&&!SC.auto.running&&!SC.auto.done&&SC.autoStart){SC.autoStart=false;runAutoTest();return;}
   if(!SC||SC.phase!=="steps")return;
   var step=scSteps()[SC.stepIdx];if(!step)return;
@@ -6452,7 +6643,8 @@ function thisDeviceCard(){
 function startDetectedCheck(mode){
   var det=resolveThisDevice();
   var dev=det.deviceId?devById(det.deviceId):null;
-  SC={phase:mode==="auto"?"autotest":"manual",ticketId:null,deviceId:dev?dev.id:null,category:dev?dev.category:(det.category||"iPhone"),model:dev?dev.model:(det.modelGuess||det.family||""),customModel:"",sameModel:true,stepIdx:0,results:{},perms:{camera:"unknown",microphone:"unknown",battery:"unknown",storage:"unknown"},permBusy:false,submitting:false,auto:{running:false,done:false,checks:AUTO_KEYS.map(autoCheckDef),streams:[]},manualNotes:"",hasDamage:false,fromManual:mode==="manual",fromAuto:false,autoStart:mode==="auto"};
+  SC={phase:mode==="auto"?"autotest":"manual",ticketId:null,deviceId:dev?dev.id:null,category:dev?dev.category:(det.category||"iPhone"),model:dev?dev.model:(det.modelGuess||det.family||""),customModel:"",sameModel:true,stepIdx:0,results:{},perms:{camera:"unknown",microphone:"unknown",battery:"unknown",storage:"unknown"},permBusy:false,submitting:false,auto:{running:false,done:false,checks:AUTO_KEYS.map(autoCheckDef),streams:[]},manualNotes:"",hasDamage:false,fromManual:mode==="manual",fromAuto:false,autoStart:mode==="auto",deviceInfo:{serial:"",cycles:"",guestEmail:""},emailState:"idle",emailSent:false};
+  if(dev&&dev.serialNumber&&dev.serialNumber!=="—")SC.deviceInfo.serial=dev.serialNumber;
   SCW={touch:{},displayIdx:0,stream:null,micStream:null,raf:0,typed:"",camFacing:"user",camSides:{front:false,rear:false},chargeMsg:"",chargeTimer:null,motionOn:false};
   CUST.view={name:"selfcheck"};render();window.scrollTo(0,0);
 }
