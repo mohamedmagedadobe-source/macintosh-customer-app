@@ -94,20 +94,39 @@ export function rateLimitCheck(email) {
   return { ok: true };
 }
 
+export const MAX_BODY_CHARS = 300_000; // covers the 200k ticket payload + wrapper
+
 export function readJson(req) {
   return new Promise((resolve) => {
     let raw = "";
+    let settled = false;
+    const done = (value) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
     req.on("data", (c) => {
+      if (settled) return;
       raw += c;
-      if (raw.length > 10_000) req.destroy();
+      if (raw.length > MAX_BODY_CHARS) {
+        // Flag it on the request so the handler can answer 413 instead
+        // of a generic bad_json — then stop reading.
+        req.bodyTooLarge = true;
+        req.destroy();
+        done(null);
+      }
     });
     req.on("end", () => {
       try {
-        resolve(JSON.parse(raw || "{}"));
+        done(JSON.parse(raw || "{}"));
       } catch {
-        resolve(null);
+        done(null);
       }
     });
+    // A destroyed / errored stream never emits 'end' — resolve instead
+    // of leaving the handler hanging until the function times out.
+    req.on("close", () => done(null));
+    req.on("error", () => done(null));
   });
 }
 
