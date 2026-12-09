@@ -3293,13 +3293,13 @@ function deviceFormHtml(){
 function submitDeviceForm(){
   var model=(DF.sameModel?DF.model:DF.customModel.trim());
   if(!model){notify("err",T("Choose a model."));return}
-  if(DF.serial.trim().length<6){notify("err",T("Enter the serial number."));return}
+  if(DF.serial.trim().length>0&&DF.serial.trim().length<6){notify("err",T("Enter the serial number."));return}
   if(DF.editingId){
     var d=devById(DF.editingId);
-    if(d){d.category=DF.category;d.model=model;d.serialNumber=DF.serial.trim().toUpperCase();d.warrantyInfo=DF.warranty.trim()||null;d.modelYear=DF.year?Number(DF.year):null}
+    if(d){d.category=DF.category;d.model=model;d.serialNumber=DF.serial.trim()?DF.serial.trim().toUpperCase():"—";d.warrantyInfo=DF.warranty.trim()||null;d.modelYear=DF.year?Number(DF.year):null}
     notify("ok",T("Device updated."));
   } else {
-    DB.devices.push({id:nid(),customerId:me().id,category:DF.category,model:model,serialNumber:DF.serial.trim().toUpperCase(),warrantyInfo:DF.warranty.trim()||null,modelYear:DF.year?Number(DF.year):null,createdAt:new Date().toISOString()});
+    DB.devices.push({id:nid(),customerId:me().id,category:DF.category,model:model,serialNumber:DF.serial.trim()?DF.serial.trim().toUpperCase():"—",warrantyInfo:DF.warranty.trim()||null,modelYear:DF.year?Number(DF.year):null,createdAt:new Date().toISOString()});
     notify("ok",T("Device added."));
   }
   DF.open=false;render();
