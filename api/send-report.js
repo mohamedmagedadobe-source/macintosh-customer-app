@@ -1,10 +1,18 @@
 // POST /api/send-report  { to, ticketRef, customerName, model, stage, issue,
-//                          checklist, diagnosis, fee }
+//                          checklist, diagnosis, fee, notes, signature }
 // Sends a nicely designed inspection report to the customer BY EMAIL
 // (Arabic, Macintosh-branded) with a matching PDF attached — the temporary
 // channel until the WhatsApp number is sorted. Called by the reception
 // dashboard's «Send» button on a ticket report. Uses the SAME Gmail SMTP
 // setup as /api/send-code — no new credentials, no new config.
+//
+// The paper form's fields are all here: date (generated, Cairo),
+// customer name, model, notes (free-form notes incl. the liquid-item
+// note) and signature (signed-by name, optional). `notes` and
+// `signature` are OPTIONAL — older callers that don't send them still
+// work exactly as before. Checklist results may also be "na" /
+// "Not applicable" (paper items that don't apply to the device family);
+// those render as a neutral grey badge, never green or red.
 //
 // PDF: pdfkit + embedded Noto Naskh Arabic (Regular/Bold) for Arabic text
 // and built-in Helvetica for Latin/digits. Arabic is shaped
@@ -67,6 +75,8 @@ const BADGE = {
 function badgeFor(result) {
   const r = String(result || "").trim();
   if (!r) return { label: "—", kind: "neutral" };
+  if (/not applicable|لا ينطبق|^na$/i.test(r))
+    return { label: r, kind: "neutral" };
   if (/مش قادر|تعذّر|تعذر|غير محدد|cannot determine|unknown|inconclusive/i.test(r))
     return { label: r, kind: "unknown" };
   if (/مش شغال|بايظ|فشل|fail|not working|broken/i.test(r))
@@ -138,6 +148,14 @@ function mailHtml(d) {
       `<div style="font-size:13px;color:#83848b;margin-bottom:4px">التشخيص</div>` +
       `<div style="font-size:14px;color:#17181c;line-height:1.9">${esc(d.diagnosis)}</div></div>`
     : "";
+  const notesBlock = d.notes
+    ? `<div style="background:#f4f4f6;border-radius:8px;padding:14px 16px;margin:18px 0">` +
+      `<div style="font-size:13px;color:#83848b;margin-bottom:4px">ملاحظات</div>` +
+      `<div style="font-size:14px;color:#17181c;line-height:1.9">${esc(d.notes)}</div></div>`
+    : "";
+  const sigBlock = d.signature
+    ? `<p style="font-size:13px;color:#55565e;line-height:1.9;margin:18px 0 0">توقيع العميل: <b>${esc(d.signature)}</b></p>`
+    : "";
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"></head>
 <body style="margin:0;font-family:Tahoma,Arial,sans-serif;background:#f4f4f6;padding:24px 12px" dir="rtl">
 <div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden">
@@ -153,18 +171,20 @@ function mailHtml(d) {
 <table style="width:100%;border-collapse:collapse;background:#f4f4f6;border-radius:12px;padding:6px 14px" cellpadding="0" cellspacing="0"><tbody>
 <tr><td style="padding:6px 14px">
 <table style="width:100%;border-collapse:collapse"><tbody>
-${infoRow("الجهاز", d.model)}
+${infoRow("الجهاز", d.modelDisplay)}
 ${infoRow("الحالة", d.stage)}
 ${infoRow("المشكلة", d.issue || "—")}
 </tbody></table>
 </td></tr>
 </tbody></table>
 ${diagBlock}
+${notesBlock}
 ${rows ? `<h2 style="font-size:15px;color:#17181c;margin:22px 0 10px">نتيجة الفحص</h2>
 <table style="width:100%;border-collapse:collapse;font-size:13px" cellpadding="0" cellspacing="0">
 <thead><tr style="background:#17181c;color:#ffffff"><th style="text-align:start;padding:10px 12px">البند</th><th style="text-align:center;padding:10px 12px">النتيجة</th><th style="text-align:start;padding:10px 12px">ملاحظات</th></tr></thead>
 <tbody>${rows}</tbody></table>` : ""}
 ${feeBlock}
+${sigBlock}
 <p style="font-size:13px;color:#55565e;line-height:1.9;margin:18px 0 0">مرفق مع الإيميل ده نسخة PDF من التقرير تقدر تحتفظ بيها أو تطبعها.</p>
 <p style="font-size:13px;color:#55565e;line-height:1.9;margin:8px 0 0">لو عندك أي سؤال، تعالى فرعنا في الدقي — 73 شارع الزهراء، من الأحد للخميس، 10 الصبح لـ 8 بالليل.</p>
 </div>
@@ -343,7 +363,7 @@ function drawPdfSection(doc, y, title) {
 
 function drawPdfMeta(doc, y, d) {
   const rows = [
-    ["الجهاز", d.model],
+    ["الجهاز", d.modelDisplay],
     ["الحالة", d.stage],
     ["المشكلة", d.issue || "—"],
     ["العميل", d.customerName],
@@ -507,11 +527,22 @@ function buildReportPdf(d) {
         y = drawPdfSection(doc, y, "التشخيص");
         y += drawMixedParagraph(doc, d.diagnosis, RIGHT_X, y + 2, CONTENT_W, 12, {}) + 18;
       }
+      if (d.notes) {
+        y = ensureSpace(doc, y, 60);
+        y = drawPdfSection(doc, y, "ملاحظات");
+        y += drawMixedParagraph(doc, d.notes, RIGHT_X, y + 2, CONTENT_W, 12, {}) + 18;
+      }
       y = ensureSpace(doc, y, 90);
       y = drawPdfSection(doc, y, "نتيجة الفحص");
       y = drawPdfResults(doc, y + 2, d.checklist || []) + 18;
       y = ensureSpace(doc, y, 60);
-      drawPdfFee(doc, y, d);
+      y = drawPdfFee(doc, y, d);
+      if (d.signature) {
+        y = ensureSpace(doc, y, 40);
+        drawMixedRight(doc, `توقيع العميل: ${d.signature}`, RIGHT_X, y + 6, 12, {
+          bold: true,
+        });
+      }
       drawPdfFooter(doc);
       doc.end();
     } catch (e) {
@@ -552,10 +583,16 @@ export default async function handler(req, res) {
     ticketRef,
     customerName: cleanStr(body.customerName, 200) || "عميلنا العزيز",
     model: cleanStr(body.model, 200) || "—",
+    modelYear: body.modelYear ? cleanStr(String(body.modelYear), 10) : "",
+    modelDisplay:
+      (cleanStr(body.model, 200) || "—") +
+      (body.modelYear ? " — " + cleanStr(String(body.modelYear), 10) : ""),
     stage: cleanStr(body.stage, 200) || "—",
     issue: cleanStr(body.issue, 1000),
     diagnosis: cleanStr(body.diagnosis, 2000),
     fee: cleanStr(body.fee, 200),
+    notes: cleanStr(body.notes, 2000),
+    signature: cleanStr(body.signature, 200),
     checklist: Array.isArray(body.checklist)
       ? body.checklist.slice(0, 60).map((c) => ({
           item: cleanStr(c?.item, 200),
@@ -596,9 +633,11 @@ export default async function handler(req, res) {
       to: d.to,
       subject: `تقرير فحص جهازك — ${d.ticketRef} | ماكنتوش`,
       text:
-        `أهلاً ${d.customerName}،\n\nدي نتيجة فحص جهازك ${d.model} في ماكنتوش (${d.ticketRef}):\n` +
+        `أهلاً ${d.customerName}،\n\nدي نتيجة فحص جهازك ${d.modelDisplay} في ماكنتوش (${d.ticketRef}):\n` +
         `الحالة: ${d.stage}\nالمشكلة: ${d.issue || "—"}\n` +
         (d.diagnosis ? `التشخيص: ${d.diagnosis}\n` : "") +
+        (d.notes ? `ملاحظات: ${d.notes}\n` : "") +
+        (d.signature ? `توقيع العميل: ${d.signature}\n` : "") +
         (d.fee ? `رسوم الفحص: ${d.fee}\n` : "") +
         (resultsText ? `\nنتيجة الفحص:\n${resultsText}\n` : "") +
         `\nمرفق مع الإيميل ده نسخة PDF من التقرير.\n\nفرعنا في الدقي — 73 شارع الزهراء، من الأحد للخميس، 10 الصبح لـ 8 بالليل.`,
