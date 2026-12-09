@@ -661,6 +661,23 @@ var AR = {
   "Battery health %, cycle count and temperature aren't measurable from the browser — they're measured in the native app.": "نسبة صحة البطارية وعدد الدورات والحرارة مش بيتقاسوا من المتصفح — بيتقاسوا في التطبيق النيتف.",
   "free": "فاضية",
   "Automatic": "أوتوماتيك",
+  "device": "الجهاز",
+  "battery": "البطارية",
+  "storage": "التخزين",
+  "screen": "الشاشة",
+  "camera": "الكاميرا",
+  "mic": "المايك",
+  "speaker": "السماعات",
+  "Checked with": "تم الفحص عن طريق",
+  "Entered from device settings": "مدخلة من إعدادات الجهاز",
+  "Try it on your device now, then mark the result below.": "جرّبها على جهازك دلوقتي، وبعدها حدّد النتيجة تحت.",
+  "Automatic check results": "نتايج الفحص الأوتوماتيك",
+  "Send failed — please try again.": "الإرسال فشل — حاول تاني.",
+  "Battery health %": "صحة البطارية %",
+  "Maximum capacity %": "أقصى سعة %",
+  "Charge cycles": "عدد دورات الشحن",
+  "Battery condition / health": "حالة البطارية / صحتها",
+  "Cycle count": "عدد الدورات",
   "Manual": "يدوي",
   "Check the panels with your eyes for dead pixels or lines.": "بص على الألوان بعينك لو فيه بكسلات ميتة أو خطوط.",
   "The device check is a paid service.": "فحص الجهاز خدمة مدفوعة.",
@@ -1414,6 +1431,32 @@ var AR = {
   "Back to the customer app": "العودة إلى تطبيق العميل",
   "Theme": "المظهر",
   "Macintosh — Apple Device Service & Repair": "Macintosh — خدمة وصيانة أجهزة Apple",
+  "This device": "هذا الجهاز",
+  "Open device": "افتح الجهاز",
+  "Manual test": "الفحص اليدوي",
+  "Registered automatically": "اتسجل أوتوماتيك",
+  "Detected automatically — no need to pick it by hand.": "اتعرف عليه أوتوماتيك — مش محتاج تختاره يدوي.",
+  "We registered this device automatically — it is now in your devices.": "سجّلنا الجهاز ده أوتوماتيك — بقى في أجهزتك.",
+  "We think this is your": "نعتقد إن ده جهازك",
+  "Yes, this is my device": "أيوه، ده جهازي",
+  "Not my device": "مش جهازي",
+  "This looks like a": "ده شكله",
+  "Register this device": "سجّل الجهاز ده",
+  "We couldn't identify this device": "مقدرناش نحدد الجهاز ده",
+  "Unknown device": "جهاز مش معروف",
+  "Add your device": "ضيف جهازك",
+  "Manual checks": "الفحوصات اليدوية",
+  "Automatic checks": "الفحوصات الأوتوماتيك",
+  "Tap any test to run it on its own — passed tests turn green.": "دوس على أي اختبار عشان تشغّله لوحده — واللي ينجح بيتعلّم أخضر.",
+  "All tests": "كل الاختبارات",
+  "Brightness": "السطوع",
+  "Sharpness": "الحدة",
+  "Motion detected": "في حركة",
+  "No motion": "مفيش حركة",
+  "Too dark to judge — add light and retry": "الإضاءة ضعيفة — زوّد النور وحاول تاني",
+  "No movement — move in front of the camera and retry": "مفيش حركة — اتحرك قدام الكاميرا وحاول تاني",
+  "Picture is too blurry to judge": "الصورة ضبابية — مش قادر أحدد",
+  "Detection passed": "الفحص ناجح",
 };</script>
 <script>
 "use strict";
@@ -1624,7 +1667,7 @@ var TEMPLATES={"iPhone":IPHONE_TEMPLATE,"iPad":IPAD_TEMPLATE,"MacBook":MACBOOK_T
 function inspectionTemplate(category,model){return buildTemplate(TEMPLATES[category]||OTHER_TEMPLATE,model)}
 function checklistNames(category,model){return inspectionTemplate(category,model).map(function(i){return i.name})}
 /* self-check steps */
-function scStep(key,name,kind,widget,instruction,fields){return {key:key,name:name,kind:kind,widget:widget,instruction:instruction,fields:fields||null}}
+function scStep(key,name,kind,widget,instruction,fields){var method=kind==="auto"?"Automatic test":kind==="values"?"Entered from device settings":"Guided by you";return {key:key,name:name,label:name,kind:kind,widget:widget,instruction:instruction,hint:instruction,method:method,fields:fields||null}}
 function scGuided(key,name,instruction){return scStep(key,name,"guided","none",instruction)}
 function scValues(key,name,instruction,fields){return scStep(key,name,"values","none",instruction,fields)}
 var SC_INFO=scStep("info","Device Information","auto","info","We read basic information about this device and screen from your browser. Check it looks right — your serial number is never read automatically; you enter it yourself.");
@@ -1837,7 +1880,7 @@ function warrantiesFor(customerId){
     return warrantyForTicket(t,lastOf(DB.approvals,function(a){return a.ticketId===t.id}),lastOf(DB.diagnoses,function(d){return d.ticketId===t.id}),DB.events);
   }).filter(Boolean);
 }
-function addNotif(n){n.id=nid();n.isRead=0;n.createdAt=new Date().toISOString();DB.notifications.push(n)}
+function addNotif(n){if(!n||typeof n!=="object")n={audience:"staff",customerId:null,text:String(n==null?"":n)};n.id=nid();n.isRead=0;n.createdAt=new Date().toISOString();DB.notifications.push(n)}
 function pushEvent(ticketId,stage,note){DB.events.push({id:nid(),ticketId:ticketId,stage:stage,note:note,createdAt:new Date().toISOString()})}
 </script>
 <script>
@@ -2490,6 +2533,8 @@ function HomeTab(){
     +PrimaryBtn(ic("wrench","")+' '+T("Book a Repair"),{cls:"w-full",onclick:"startBooking()",style:"margin-top:1rem;width:100%;padding-top:.75rem;padding-bottom:.75rem"})
     +(m.isDemo?'<p class="text-center text-mute" style="margin-top:.75rem;font-size:11px">'+T("Demonstration profile — sample data, not a real customer record.")+'</p>':"")
     +'</div></section>';
+  h+=feeExemptBanner();
+  h+=thisDeviceCard();
   /* approval banner */
   if(pendingApproval){
     h+='<button type="button" onclick="custGo({name:\'approval\',ticketId:'+pendingApproval.id+'})" class="block w-full rounded-2xl text-start transition" style="border:1px solid color-mix(in srgb,var(--color-warn) 40%,transparent);background:color-mix(in srgb,var(--color-warn) 10%,transparent);padding:1rem;text-align:start">'
@@ -2726,7 +2771,7 @@ function DeviceDetail(d){
     +'<div class="flex items-center gap-3"><span class="flex items-center justify-center rounded-xl bg-elev text-dim2" style="width:52px;height:52px">'+CategoryIcon(d.category)+'</span>'
     +'<div><h1 class="font-bold tracking-tight text-fog" style="font-size:20px">'+esc(d.model)+'</h1><p class="text-sm text-dim2">'+esc(d.category)+' · '+maskSerial(d.serialNumber)+'</p></div></div>'
     +'<dl class="rounded-2xl border bg-card" style="margin-top:1.25rem;padding:1rem;border-color:var(--color-line);display:flex;flex-direction:column;gap:.75rem;font-size:14px">'
-    +kvRows([[T("Serial number"),maskSerial(d.serialNumber)],[T("Warranty"),d.warrantyInfo?T(d.warrantyInfo):"—"],[T("Registered"),fmtDate(d.createdAt.slice(0,10))],[T("Repairs"),String(history.length)]])+'</dl>';
+    +kvRows([[T("Serial number"),maskSerial(d.serialNumber)],[T("Warranty"),d.warrantyInfo?T(d.warrantyInfo):"—"],[T("Registered"),fmtDate(d.createdAt.slice(0,10))],[T("Repairs"),String(history.length)]])+'</dl>'+feeExemptBanner();
   if(deviceWarranties.length>0){
     h+='<div style="margin-top:1rem">'+sectTitle(T("Warranty"))
       +'<div class="rounded-2xl border bg-card" style="padding:1rem;border-color:var(--color-line)">'
@@ -3175,7 +3220,7 @@ function submitBooking(){
       selectedItems:BF.inspectionType==="specific"?BF.items.slice():[],issueDescription:BF.issue.trim(),appointmentDate:BF.date,appointmentTime:BF.time,
       branch:BRANCH,inspectionFee:isFeeExemptCustomer(m)?"fee_exempt":(DB.inspectionFee||"at_reception"),status:"upcoming",createdAt:new Date().toISOString()};
     DB.bookings.push(bk);
-    addNotif("staff",null,T("New booking")+" "+ref+" — "+bk.model+" · "+fmtDate(BF.date)+" "+BF.time);
+    addNotif({audience:"staff",customerId:null,bookingId:bk.id,text:T("New booking")+" "+ref+" — "+bk.model+" · "+fmtDate(BF.date)+" "+BF.time});
     BF.submitting=false;BF.doneRef=ref;BF.doneBookingId=bk.id;
     notify("ok",T("Booking confirmed")+" · "+ref);
     render();window.scrollTo(0,0);
@@ -3330,7 +3375,7 @@ function approveRepair(ticketId){
     t.approvalState="approved";t.approvedPartType=AP.choice;t.approvedAmount=price;t.stage="repair_in_progress";
     t.latestUpdate="Repair approved — work has started.";t.updatedAt=new Date().toISOString();
     pushEvent(t,"Repair approved ("+(AP.choice==="genuine"?"genuine":"high-copy")+" part, EGP "+price.toLocaleString("en-US")+")");
-    addNotif("staff",null,T("Repair approved")+" — "+t.ref+" · EGP "+price.toLocaleString("en-US"));
+    addNotif({audience:"staff",customerId:null,ticketId:t.id,text:T("Repair approved")+" — "+t.ref+" · EGP "+price.toLocaleString("en-US")});
     AP.submitting=false;AP.confirm=false;
     notify("ok",T("Repair approved — work has started."));
     custGo({name:"tracking",ticketId:ticketId});
@@ -3341,7 +3386,7 @@ function declineRepair(ticketId){
   DB.approvals.push({id:nid(),ticketId:ticketId,decision:"declined",partType:null,amount:null,decidedAt:new Date().toISOString()});
   t.approvalState="declined";t.latestUpdate="Repair declined by customer — device ready for collection.";t.updatedAt=new Date().toISOString();
   pushEvent(t,"Repair declined by customer");
-  addNotif("staff",null,T("Repair declined")+" — "+t.ref);
+  addNotif({audience:"staff",customerId:null,ticketId:t.id,text:T("Repair declined")+" — "+t.ref});
   notify("ok",T("Repair declined. Your device is ready for collection."));
   custGo({name:"tracking",ticketId:ticketId});
 }
@@ -3823,6 +3868,7 @@ function SelfCheckFlow(v){
   if(SC.phase==="permissions")return scPermissions();
   if(SC.phase==="device")return scDevice();
   if(SC.phase==="autotest")return scAutoTest();
+  if(SC.phase==="manual")return scManualGrid();
   if(SC.phase==="steps")return scStepsView();
   if(SC.phase==="summary")return scSummary();
   return scDone();
@@ -3939,7 +3985,7 @@ function scAutoTest(){
     h+='<p class="text-xs text-dim2" style="margin-top:.75rem">'+T("Battery health %, cycle count and temperature aren't measurable from the browser — they're measured in the native app.")+'</p>'
       +'<div style="margin-top:1rem">'+Field(T("Manual notes (scratches / cracks / damage)"),'<textarea aria-label="'+esc(T("Manual notes (scratches / cracks / damage)"))+'" rows="2" class="inp" style="resize:none" placeholder="'+esc(T("Anything reception should know?"))+'" oninput="SC.manualNotes=this.value">'+esc(SC.manualNotes||"")+'</textarea>')+'</div>'
       +'<label class="flex items-center gap-2 text-sm text-dim2" style="gap:.625rem;cursor:pointer;margin-top:.75rem"><input type="checkbox" '+(SC.hasDamage?"checked":"")+' onchange="SC.hasDamage=this.checked" class="tgl" />'+T("There's visible damage (scratches / cracks)")+'</label>'
-      +'<div class="flex gap-2" style="margin-top:1.5rem">'+GhostBtn(T("Re-run all"),{cls:"flex-1",onclick:"runAutoTest()"})+PrimaryBtn(T("Continue to manual checks"),{cls:"flex-1",onclick:"scStartSteps()"})+'</div>';
+      +'<div class="flex gap-2" style="margin-top:1.5rem">'+GhostBtn(T("Re-run all"),{cls:"flex-1",onclick:"runAutoTest()"})+PrimaryBtn(T("Continue to manual checks"),{cls:"flex-1",onclick:"SC.phase='manual';SC.fromManual=true;render();window.scrollTo(0,0)"})+'</div>';
   }
   h+='</div>';
   return h;
@@ -4034,6 +4080,21 @@ function autoScreenCheck(){
     return {status:"ok",detail:T("Colors render correctly")+" · "+window.screen.width+"×"+window.screen.height+" @"+(window.devicePixelRatio||1)+"x"};
   }catch(e){return {status:"unknown",detail:T("Couldn't determine")}}
 }
+/* Real camera image analysis (JCID-style): brightness, sharpness and
+   frame motion are measured from the pixels — the result is numeric,
+   not just "working". Pure function, unit-tested in the harness. */
+function analyzeCameraFrames(a,b,w,h){
+  var n=w*h,i,bright=0;
+  for(i=0;i<a.length;i+=4)bright+=0.2126*a[i]+0.7152*a[i+1]+0.0722*a[i+2];
+  bright=bright/n;
+  var sharp=0,count=0;
+  for(var y=0;y<h-1;y+=2){for(var x=0;x<w-1;x+=2){var o=(y*w+x)*4;sharp+=Math.abs(a[o]-a[o+4])+Math.abs(a[o]-a[o+w*4]);count++}}
+  var sharpScore=Math.min(100,Math.round((count?sharp/count:0)*2.5*10)/10);
+  var motion=0,mi=0;
+  for(i=0;i<a.length;i+=16){motion+=Math.abs(a[i]-b[i]);mi++}
+  motion=mi?motion/mi:0;
+  return {brightness:Math.round(bright),sharpness:sharpScore,motion:Math.round(motion*10)/10};
+}
 function autoCameraCheck(){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)return Promise.resolve({status:"unknown",detail:T("Camera isn't available on this device.")});
   return navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280}}}).then(function(s){
@@ -4051,9 +4112,13 @@ function autoCameraCheck(){
           setTimeout(function(){
             try{
               cx.drawImage(v,0,0,160,90);var b=cx.getImageData(0,0,160,90).data;
-              var diff=0;for(var i=0;i<a.length;i+=40){diff+=Math.abs(a[i]-b[i])}
+              var an=analyzeCameraFrames(a,b,160,90);
               var det=v.videoWidth+"×"+v.videoHeight;
-              finish(diff>60?{status:"ok",detail:T("Live preview — the picture is moving")+" · "+det}:{status:"ok",detail:T("Live preview is working")+" · "+det});
+              var det2=T("Brightness")+" "+an.brightness+" · "+T("Sharpness")+" "+an.sharpness+" · "+(an.motion>3?T("Motion detected"):T("No motion"))+" · "+det;
+              if(an.brightness<20)finish({status:"unknown",detail:T("Too dark to judge — add light and retry")+" · "+det2});
+              else if(an.motion<=3)finish({status:"unknown",detail:T("No movement — move in front of the camera and retry")+" · "+det2});
+              else if(an.sharpness<10)finish({status:"unknown",detail:T("Picture is too blurry to judge")+" · "+det2});
+              else finish({status:"ok",detail:T("Detection passed")+" · "+det2});
             }catch(e){finish({status:"ok",detail:T("Live preview is working")})}
           },900);
         }catch(e){finish({status:"unknown",detail:T("Couldn't determine")})}
@@ -4159,6 +4224,16 @@ function scWidget(step){
     return '<div>'+Field(T("Type this sentence:")+" "+T("The quick brown fox"),'<input id="sc-kb" aria-label="'+esc(T("Type this sentence:"))+'" class="inp" placeholder="'+esc(T("The quick brown fox"))+'" value="'+attr(SCW.typed)+'" oninput="SCW.typed=this.value" />')
       +'<p class="text-xs text-dim2" style="margin-top:.5rem">'+T("Every key should type smoothly, with no missed or repeated letters.")+'</p></div>';
   }
+  if(w==="none"){
+    if(step.kind==="values"&&step.fields){
+      var vals=(SC.results[SC.stepIdx]&&SC.results[SC.stepIdx].values)||{};
+      return '<div class="rounded-2xl border bg-card" style="padding:1rem;border-color:var(--color-line);display:flex;flex-direction:column;gap:.75rem">'
+        +step.fields.map(function(f){
+          return Field(T(f.label),'<input aria-label="'+esc(T(f.label))+'" class="inp" dir="ltr" style="text-align:start" placeholder="'+esc(T(f.placeholder||""))+'" value="'+attr(vals[f.key]||"")+'" oninput="scSetValue(\''+f.key+'\',this.value)" />');
+        }).join("")+'</div>';
+    }
+    return '<div class="rounded-2xl border bg-card" style="padding:1rem;border-color:var(--color-line)"><p class="text-sm leading-relaxed text-dim2">'+esc(T("Try it on your device now, then mark the result below."))+'</p></div>';
+  }
   return "";
 }
 function scTouchCell(i){if(!SCW.touch[i]){SCW.touch[i]=true;render()}}
@@ -4181,6 +4256,7 @@ function scStepsView(){
   var h='<div>'+scHead(step?T(step.label):"",T("Step")+" "+(idx+1)+" "+T("of")+" "+steps.length+" · "+(SC.model||SC.customModel))
     +'<div class="flex gap-1" dir="ltr" style="margin-top:1rem;gap:.25rem">'+steps.map(function(s,i){return '<span class="segment '+(i<idx||SC.results[i]?"segment-on":i===idx?"segment-on":"")+'" style="'+(i===idx?"opacity:1":"")+'"></span>'}).join("")+'</div>'
     +'<p class="text-sm leading-relaxed text-dim2" style="margin-top:1rem">'+esc(T(step.hint))+'</p>'
+    +(step&&step.method?'<p style="margin-top:.5rem">'+Badge(T(step.method),"info")+'</p>':"")
     +'<div style="margin-top:1rem">'+scWidget(step)+'</div>'
     +'<div class="grid grid-cols-3 gap-2" style="margin-top:1.25rem;gap:.5rem">'
     +[["ok",T("Works fine"),"checkCircle","var(--color-ok)"],["issue",T("There's a problem"),"alert","var(--color-err)"],["untested",T("Couldn't test"),"help","var(--color-mute)"]].map(function(o){
@@ -4191,6 +4267,7 @@ function scStepsView(){
     +'<div class="flex items-center gap-2" style="margin-top:.75rem">'
     +(res.photo?'<img src="'+res.photo+'" alt="" class="rounded-lg border" style="width:48px;height:48px;object-fit:cover;border-color:var(--color-line)" />':"")
     +'<label class="btn-g press" style="cursor:pointer;font-size:13px;padding:.5rem .875rem">'+ic("camera","")+' '+(res.photo?T("Change photo"):T("Add a photo"))+'<input type="file" accept="image/*" class="hidden" onchange="scPhoto(this)" /></label></div>'
+    +(SC.fromManual?'<div style="margin-top:1rem">'+GhostBtn(T("All tests"),{cls:"w-full",onclick:"SC.phase='manual';stopScStreams();render();window.scrollTo(0,0)"})+'</div>':"")
     +'<div class="flex gap-2" style="margin-top:1.5rem">'
     +(idx>0?GhostBtn(T("Back"),{cls:"flex-1",onclick:"SC.stepIdx--;stopScStreams();render();window.scrollTo(0,0)"}):"")
     +PrimaryBtn(idx===steps.length-1?T("Review results"):T("Next"),{cls:"flex-1",disabled:!res.result,onclick:"scNextStep()"})+'</div></div>';
@@ -4198,6 +4275,7 @@ function scStepsView(){
 }
 function scSetResult(r){var cur=SC.results[SC.stepIdx]||{note:"",photo:null};cur.result=r;SC.results[SC.stepIdx]=cur;render()}
 function scSetNote(v){var cur=SC.results[SC.stepIdx]||{result:null,photo:null};cur.note=v;SC.results[SC.stepIdx]=cur}
+function scSetValue(k,v){var cur=SC.results[SC.stepIdx]||{result:null,note:"",photo:null};cur.values=cur.values||{};cur.values[k]=v;SC.results[SC.stepIdx]=cur}
 function scPhoto(input){
   var f=input.files&&input.files[0];if(!f)return;
   var reader=new FileReader();
@@ -4221,7 +4299,10 @@ function scSummary(){
       +'<p class="text-xs text-mute" style="margin-top:.25rem">'+esc(T("Checked with"))+': '+esc(T(s.method))+'</p>'
       +(r.note?'<p class="text-xs text-dim2" style="margin-top:.25rem">'+esc(r.note)+'</p>':"")+'</div>';
     }).join("")+'</div>'
+    +(SC.auto&&SC.auto.done?'<h2 class="font-semibold text-fog" style="margin-top:1.25rem;font-size:15px">'+T("Automatic check results")+'</h2><div class="divide-y rounded-2xl border bg-card" style="margin-top:.5rem;padding:0 1rem;border-color:var(--color-line)">'
+      +SC.auto.checks.map(function(c){var tone=c.status==="ok"?"ok":c.status==="issue"?"err":"warn";var lbl=c.status==="ok"?T("Working"):c.status==="issue"?T("Not working"):T("Couldn't determine");return '<div style="padding:.75rem 0"><div class="flex items-center justify-between gap-3"><span class="text-sm font-medium text-fog">'+esc(T(c.label))+' <span class="text-xs text-mute">· '+T("Automatic")+'</span></span>'+Badge(lbl,tone)+'</div>'+(c.detail?'<p class="text-xs text-dim2" style="margin-top:.25rem">'+esc(c.detail)+'</p>':"")+'</div>'}).join("")+'</div>':"")
     +'<p class="flex items-start gap-2 text-xs leading-relaxed text-dim2" style="margin-top:1rem"><span class="shrink-0" style="display:flex;margin-top:1px">'+ic("info","")+'</span>'+T("Reception sees these results with your device. They help the team prepare — the official check still happens at the branch.")+'</p>'
+    +(isFeeExemptCustomer(me())?'<div style="margin-top:1.25rem">'+feeExemptBanner()+'</div>':"")
     +'<div class="flex gap-2" style="margin-top:1.25rem">'
     +GhostBtn(T("Back"),{cls:"flex-1",onclick:"SC.phase='steps';SC.stepIdx="+""+(steps.length-1)+";render();window.scrollTo(0,0)"})
     +PrimaryBtn(SC.submitting?T("Sending…"):T("Send to Reception"),{cls:"flex-1",disabled:SC.submitting,onclick:"scSubmit()"})+'</div></div>';
@@ -4231,8 +4312,9 @@ function scSubmit(){
   if(SC.submitting)return;
   SC.submitting=true;render();
   setTimeout(function(){
+    try{
     var steps=scSteps();
-    var items=steps.map(function(s,i){var r=SC.results[i]||{result:"untested",note:"",photo:null};return {key:s.key,label:s.label,method:s.method,result:r.result,note:r.note||"",photo:r.photo||null}});
+    var items=steps.map(function(s,i){var r=SC.results[i]||{result:"untested",note:"",photo:null};var note=r.note||"";if(r.values){var vs=Object.keys(r.values).filter(function(k){return String(r.values[k]||"").trim()!==""}).map(function(k){var f=(s.fields||[]).find(function(x){return x.key===k});return (f?f.label:k)+": "+r.values[k]});if(vs.length)note=(note?note+" — ":"")+vs.join("; ")}return {key:s.key,label:s.label,method:s.method,result:r.result,note:note,photo:r.photo||null}});
     var ticketId=SC.ticketId;
     if(!ticketId&&SC.deviceId){
       var t=myTickets().find(function(x){return x.deviceId===SC.deviceId&&x.stage!=="delivered"});
@@ -4249,9 +4331,13 @@ function scSubmit(){
        they travel with the ticket to /api/tickets and with the shared
        snapshot, instead of living only in local DB.selfChecks. */
     if(ticketId){var _pt=ticketById(ticketId);if(_pt){_pt.selfCheck={model:scRec.model,items:scRec.items.map(function(it){return {key:it.key,label:it.label,method:it.method,result:it.result,note:it.note||""}}),createdAt:scRec.createdAt};_pt.updatedAt=new Date().toISOString();pushTicketToApi(_pt)}}
-    addNotif("staff",null,T("New self-check received")+" — "+(SC.model||SC.customModel.trim()));
+    addNotif({audience:"staff",customerId:null,ticketId:ticketId||null,text:T("New self-check received")+" — "+(SC.model||SC.customModel.trim())});
     SC.submitting=false;SC.phase="done";
     notify("ok",T("Self-check sent to reception."));
+    }catch(err){
+      SC.submitting=false;
+      notify("err",T("Send failed — please try again."));
+    }
     render();window.scrollTo(0,0);
   },800);
 }
@@ -4267,6 +4353,7 @@ function scDone(){
     +GhostBtn(T("Back to Home"),{cls:"w-full",onclick:"SC=null;custTab('home')"})+'</div></div>';
 }
 function initSelfCheckFx(){
+  if(SC&&SC.phase==="autotest"&&SC.auto&&!SC.auto.running&&!SC.auto.done&&SC.autoStart){SC.autoStart=false;runAutoTest();return;}
   if(!SC||SC.phase!=="steps")return;
   var step=scSteps()[SC.stepIdx];if(!step)return;
   if(step.widget==="battery"){
@@ -4382,7 +4469,7 @@ function submitStaffRegister(){
     SL.busy=false;
     DB.staffAccounts.push({id:nid(),name:SL.name.trim(),username:SL.regUsername.trim().toLowerCase(),pin:SL.regPin,role:"staff",status:"pending",createdAt:new Date().toISOString()});
     SL.pendingUser=SL.regUsername.trim().toLowerCase();SL.mode="pending";
-    addNotif("staff",null,T("New staff account pending approval")+" — "+SL.name.trim());
+    addNotif({audience:"staff",customerId:null,text:T("New staff account pending approval")+" — "+SL.name.trim()});
     render();
   },700);
 }
@@ -4542,7 +4629,7 @@ function checkInBooking(id){
   b.status="active";
   pushTicketToApi(t);
   pushEvent(t,"Device received at reception");
-  addNotif("customer",b.customerId,T("We received your ")+b.model+" — "+T("repair")+" "+ref+" "+T("has started."));
+  addNotif({audience:"customer",customerId:b.customerId,ticketId:t.id,text:T("We received your ")+b.model+" — "+T("repair")+" "+ref+" "+T("has started.")});
   notify("ok",T("Checked in — ticket")+" "+ref+" "+T("created."));
   render();
 }
@@ -4721,9 +4808,9 @@ function updateStage(id){
   pushEvent(t,ns==="delivered"?"Device delivered to customer":"Stage updated: "+stageLabel(ns));
   if(ns==="delivered"){
     var b=t.bookingId?bookingById(t.bookingId):null;if(b)b.status="completed";
-    addNotif("customer",t.customerId,T("Your ")+t.model+" "+T("has been delivered. Thank you for trusting Macintosh."));
+    addNotif({audience:"customer",customerId:t.customerId,ticketId:t.id,text:T("Your ")+t.model+" "+T("has been delivered. Thank you for trusting Macintosh.")});
   } else {
-    addNotif("customer",t.customerId,T("Repair update")+" — "+t.ref+": "+stageLabel(ns));
+    addNotif({audience:"customer",customerId:t.customerId,ticketId:t.id,text:T("Repair update")+" — "+t.ref+": "+stageLabel(ns)});
   }
   notify("ok",T("Stage updated")+" — "+stageLabel(ns));
   render();
@@ -4739,7 +4826,7 @@ function saveDiagnosis(id){
     t.approvalState="pending";t.stage="waiting_approval";TD.stageSel="waiting_approval";
     t.latestUpdate="Diagnosis complete — repair proposal is waiting for your approval.";t.updatedAt=new Date().toISOString();
     pushEvent(t,"Diagnosis complete — proposal sent to customer");
-    addNotif("customer",t.customerId,T("Your ")+t.model+" "+T("repair proposal is ready — please review and approve to start the repair."));
+    addNotif({audience:"customer",customerId:t.customerId,ticketId:t.id,text:T("Your ")+t.model+" "+T("repair proposal is ready — please review and approve to start the repair.")});
   }
   notify("ok",T("Proposal sent to the customer."));
   render();
@@ -4877,7 +4964,7 @@ function iwSave(complete){
       }
       pushEvent(t,"Device check completed");
       pushTicketToApi(t);
-      addNotif("customer",t.customerId,T("Your ")+t.model+" "+T("device check is complete — results are in your Device Check section."));
+      addNotif({audience:"customer",customerId:t.customerId,ticketId:t.id,text:T("Your ")+t.model+" "+T("device check is complete — results are in your Device Check section.")});
       IW.status="complete";
       notify("ok",T("Check complete — report created."));
     } else {
@@ -5211,6 +5298,197 @@ var DB=loadPersisted()||seedState();
 var OWNER_EMAIL="mohamedmagedadobe@gmail.com";
 function isFeeExemptCustomer(c){return !!c&&String(c.email||"").toLowerCase()===OWNER_EMAIL}
 function feeText(fee){if(fee==="fee_exempt")return T("Exempt from the inspection fee");if(fee==="at_reception"||!fee)return T("Fees are determined at reception");return fee}
+function feeExemptBanner(){
+  if(!isFeeExemptCustomer(me()))return "";
+  return '<div class="rounded-2xl" style="border:1px solid color-mix(in srgb,var(--color-brand) 30%,transparent);background:color-mix(in srgb,var(--color-brand) 8%,transparent);padding:.875rem 1rem">'
+    +'<p class="flex items-center gap-2 text-sm font-semibold text-fog">'+ic("wallet","")+' '+T("Exempt from the inspection fee")+'</p>'
+    +'<p class="text-xs text-dim2" style="margin-top:.25rem">'+T("As the owner account, you are exempt from the inspection fee — no payment is due for this check.")+'</p></div>';
+}
+/* ---------------- Automatic device detection (web) ----------------
+   The moment the app opens we work out which device it is running on,
+   from what the browser itself reports — OS, screen, RAM, cores, touch.
+   No manual picking. macOS vs iPadOS vs iOS: a modern iPad pretends to
+   be a Mac in the user agent, so we tell it apart with maxTouchPoints
+   (touch = iPad) and screen size. The exact model is matched against
+   the customer's registered devices (e.g. Mohamed's MacBook Pro
+   14-inch). When the exact model can't be pinned down we show the right
+   FAMILY (e.g. MacBook Pro, not a generic "Mac") and ask for one-tap
+   confirmation. A device that isn't registered yet is registered
+   automatically with its name and model. */
+var THIS_DEVICE=null;
+function detectThisDevice(){
+  if(THIS_DEVICE)return THIS_DEVICE;
+  var ua="";try{ua=navigator.userAgent||""}catch(e){}
+  var touch=0;try{touch=navigator.maxTouchPoints||0}catch(e){}
+  var w=0,h=0,dpr=1;try{w=window.screen.width||0;h=window.screen.height||0;dpr=window.devicePixelRatio||1}catch(e){}
+  var ram=null;try{ram=navigator.deviceMemory||null}catch(e){}
+  var cores=0;try{cores=navigator.hardwareConcurrency||0}catch(e){}
+  var os="",m;
+  if((m=ua.match(/iPhone OS ([0-9_]+)/)))os="iOS "+m[1].replace(/_/g,".");
+  else if(/iPad/.test(ua)){var m2=ua.match(/OS ([0-9_]+)/);os="iPadOS "+(m2?m2[1].replace(/_/g,"."):"");}
+  else if((m=ua.match(/Mac OS X ([0-9_]+)/)))os="macOS "+m[1].replace(/_/g,".");
+  else if((m=ua.match(/Android ([0-9.]+)/)))os="Android "+m[1];
+  else if((m=ua.match(/Windows NT ([0-9.]+)/)))os="Windows "+m[1];
+  else if(/Linux/.test(ua))os="Linux";
+  var category=null,family=null,modelGuess=null,confidence="low";
+  var isIPhone=/iPhone/.test(ua);
+  var isIPad=/iPad/.test(ua)||(/Macintosh/.test(ua)&&touch>0);
+  var isMac=/Macintosh/.test(ua)&&touch===0;
+  if(isIPhone){
+    /* Screen size narrows it but never proves the exact model:
+       393x852@3 = iPhone 15 Pro / 14 Pro, 430x932@3 = Pro Max,
+       390x844 = iPhone 14 / 13 / 12 — so no exact guess here;
+       matching by the single registered iPhone does the rest. */
+    category="iPhone";family="iPhone";confidence="medium";
+  } else if(isIPad){
+    category="iPad";confidence="medium";
+    if(w===1024){family="iPad Pro";modelGuess="iPad Pro 12.9-inch";}
+    else if(w===1032){family="iPad";modelGuess=null;}
+    else if(w===834){family="iPad";modelGuess=null;}
+    else if(w===820||w===1180){family="iPad";modelGuess=null;}
+    else if(w===768){family="iPad";modelGuess=null;}
+    else family="iPad";
+  } else if(isMac){
+    category="MacBook";confidence="medium";
+    if(w===1512||w===1680){family="MacBook Pro";modelGuess="MacBook Pro 14-inch";}
+    else if(w===1728){family="MacBook Pro";modelGuess="MacBook Pro 16-inch";}
+    else if(w===1470){family="MacBook Air";modelGuess="MacBook Air 13-inch";}
+    else if(w===1440){family="MacBook Air";modelGuess=h===932?"MacBook Air 15-inch":"MacBook Air 13-inch";}
+    else if(w===1280){family="MacBook Air";modelGuess="MacBook Air 13-inch";}
+    else if(w===1366){family="MacBook";modelGuess=null;}
+    else if(w>=1920){family="Mac";modelGuess=null;confidence="low";}
+    else {family="MacBook";modelGuess=null;}
+  }
+  THIS_DEVICE={os:os,category:category,family:family,modelGuess:modelGuess,confidence:confidence,screen:w+"×"+h+" @"+dpr+"x",ram:ram,cores:cores,touch:touch,state:"unknown",deviceId:null,candidate:null,resolved:false};
+  return THIS_DEVICE;
+}
+function resolveThisDevice(){
+  var det=detectThisDevice();
+  if(det.resolved){
+    var _d=det.deviceId?devById(det.deviceId):null;
+    if(!det.deviceId||(_d&&_d.customerId===me().id))return det;
+    THIS_DEVICE=null;det=detectThisDevice();
+  }
+  det.resolved=true;
+  var devs=myDevices();
+  var exact=null,likely=null,cands=[];
+  if(det.category){
+    cands=devs.filter(function(d){return d.category===det.category});
+    if(det.modelGuess)exact=cands.find(function(d){return d.model===det.modelGuess})||null;
+    if(!exact&&!det.modelGuess&&cands.length===1)likely=cands[0];
+  }
+  if(exact){det.deviceId=exact.id;det.state="matched";det.confidence="high";}
+  else if(likely){det.deviceId=likely.id;det.state="matched";det.confidence="medium";}
+  else if(det.category&&det.modelGuess){
+    var nd={id:nid(),customerId:me().id,category:det.category,model:det.modelGuess,serialNumber:"—",purchaseDate:null,warrantyStatus:null,autoDetected:true,createdAt:new Date().toISOString()};
+    DB.devices.push(nd);saveAll();
+    det.deviceId=nd.id;det.state="registered";det.confidence="medium";
+  } else if(det.category){
+    det.candidate=cands[0]||null;
+    det.state=cands.length>0?"confirm":"confirm-new";
+  } else {
+    det.state="unknown";
+  }
+  return det;
+}
+function confirmThisDevice(){
+  var det=detectThisDevice();
+  if(det.candidate){det.deviceId=det.candidate.id;det.state="matched";det.confidence="medium";}
+  else if(det.category){
+    var model=det.modelGuess||det.family||det.category;
+    var nd={id:nid(),customerId:me().id,category:det.category,model:model,serialNumber:"—",purchaseDate:null,warrantyStatus:null,autoDetected:true,createdAt:new Date().toISOString()};
+    DB.devices.push(nd);saveAll();
+    det.deviceId=nd.id;det.state="registered";det.confidence="medium";
+  }
+  render();
+}
+function thisDeviceCard(){
+  var det=resolveThisDevice();
+  var dev=det.deviceId?devById(det.deviceId):null;
+  var info=[det.os,det.screen,det.ram?("~"+det.ram+" GB RAM"):"",det.cores?det.cores+" cores":""].filter(function(x){return x}).join(" · ");
+  if((det.state==="matched"||det.state==="registered")&&dev){
+    return '<section class="rounded-2xl border bg-card" style="padding:1rem;border-color:var(--color-line)">'
+      +'<div class="flex items-center gap-3"><span class="flex items-center justify-center rounded-xl bg-elev text-dim2 shrink-0" style="width:44px;height:44px">'+CategoryIcon(dev.category)+'</span>'
+      +'<span class="min-w-0 flex-1"><span class="block text-sm font-semibold text-fog">'+T("This device")+': '+esc(dev.model)+'</span><span class="block text-xs text-dim2">'+esc(info)+'</span></span>'
+      +(det.state==="registered"?Badge(T("Registered automatically"),"brand"):"")+'</div>'
+      +'<p class="text-xs text-dim2" style="margin-top:.5rem">'+(det.state==="registered"?T("We registered this device automatically — it is now in your devices."):T("Detected automatically — no need to pick it by hand."))+'</p>'
+      +'<div class="flex gap-2" style="margin-top:.75rem">'
+      +GhostBtn(T("Open device"),{cls:"flex-1",onclick:"custGo({name:'device',deviceId:"+dev.id+"})"})
+      +PrimaryBtn(T("Automatic test"),{cls:"flex-1",onclick:"startAutoCheck()"})
+      +GhostBtn(T("Manual test"),{cls:"flex-1",onclick:"startManualCheck()"})+'</div></section>';
+  }
+  if(det.state==="confirm"&&det.candidate){
+    return '<section class="rounded-2xl border bg-card" style="padding:1rem;border-color:var(--color-line)">'
+      +'<p class="text-sm font-semibold text-fog">'+T("We think this is your")+' '+esc(det.candidate.model)+'</p>'
+      +'<p class="text-xs text-dim2" style="margin-top:.25rem">'+esc(info)+'</p>'
+      +'<div class="flex gap-2" style="margin-top:.75rem">'
+      +PrimaryBtn(T("Yes, this is my device"),{cls:"flex-1",onclick:"confirmThisDevice()"})
+      +GhostBtn(T("Not my device"),{cls:"flex-1",onclick:"custTab('devices')"})+'</div></section>';
+  }
+  if(det.state==="confirm-new"){
+    return '<section class="rounded-2xl border bg-card" style="padding:1rem;border-color:var(--color-line)">'
+      +'<p class="text-sm font-semibold text-fog">'+T("This looks like a")+' '+esc(det.family||det.category)+'</p>'
+      +'<p class="text-xs text-dim2" style="margin-top:.25rem">'+esc(info)+'</p>'
+      +'<div class="flex gap-2" style="margin-top:.75rem">'
+      +PrimaryBtn(T("Register this device"),{cls:"flex-1",onclick:"confirmThisDevice()"})
+      +GhostBtn(T("Not my device"),{cls:"flex-1",onclick:"custTab('devices')"})+'</div></section>';
+  }
+  return '<section class="rounded-2xl border bg-card" style="padding:1rem;border-color:var(--color-line)">'
+    +'<p class="text-sm font-semibold text-fog">'+T("We couldn't identify this device")+'</p>'
+    +'<p class="text-xs text-dim2" style="margin-top:.25rem">'+esc(info||T("Unknown device"))+'</p>'
+    +'<div style="margin-top:.75rem">'+GhostBtn(T("Add your device"),{cls:"w-full",onclick:"custTab('devices')"})+'</div></section>';
+}
+/* JCID-style test modes: one tap runs the full automatic test, or open
+   the manual grid where every test runs on its own. Permissions are
+   asked by each test at its own time — never when the app opens. */
+function startDetectedCheck(mode){
+  var det=resolveThisDevice();
+  var dev=det.deviceId?devById(det.deviceId):null;
+  SC={phase:mode==="auto"?"autotest":"manual",ticketId:null,deviceId:dev?dev.id:null,category:dev?dev.category:(det.category||"iPhone"),model:dev?dev.model:(det.modelGuess||det.family||""),customModel:"",sameModel:true,stepIdx:0,results:{},perms:{camera:"unknown",microphone:"unknown",battery:"unknown",storage:"unknown"},permBusy:false,submitting:false,auto:{running:false,done:false,checks:["device","battery","storage","network","screen","camera","mic","speaker"].map(autoCheckDef),streams:[]},manualNotes:"",hasDamage:false,fromManual:mode==="manual",autoStart:mode==="auto"};
+  SCW={touch:{},displayIdx:0,stream:null,micStream:null,raf:0,typed:""};
+  CUST.view={name:"selfcheck"};render();window.scrollTo(0,0);
+}
+function startAutoCheck(){startDetectedCheck("auto")}
+function startManualCheck(){startDetectedCheck("manual")}
+function autoTileIcon(k){return {device:"info",battery:"battery",storage:"hardDrive",network:"globe",screen:"monitor",camera:"camera",mic:"mic",speaker:"volume"}[k]||"info"}
+function stepTileIcon(s){return {info:"info",battery:"battery",storage:"hardDrive",touch:"smartphone",display:"monitor",camera:"camera",camera_front:"camera",camera_rear:"camera",speaker:"volume",mic:"mic",vibrate:"vibrate",keyboard:"keyboard",none:"checkCircle"}[s.widget]||"checkCircle"}
+function scManualGrid(){
+  var steps=scSteps();
+  var auto=SC.auto||{checks:[]};
+  var h='<div>'+scHead(T("Manual test"),T("Tap any test to run it on its own — passed tests turn green."))
+    +'<h2 class="font-semibold text-fog" style="margin-top:1.25rem;font-size:15px">'+T("Automatic checks")+'</h2>'
+    +'<div class="grid grid-cols-3 gap-2" style="margin-top:.5rem;gap:.5rem">'
+    +auto.checks.map(function(c){
+      var dot=c.status==="ok"?"var(--color-ok)":c.status==="issue"?"var(--color-err)":c.status==="unknown"?"var(--color-warn)":"var(--color-line)";
+      return '<button type="button" onclick="runManualAuto(\''+c.key+'\')" class="rounded-2xl border bg-card text-start" style="padding:.75rem;border-color:var(--color-line);text-align:start">'
+        +'<span class="flex items-center justify-between"><span class="text-brand" style="display:flex">'+ic(autoTileIcon(c.key),"")+'</span><span id="manual-auto-dot-'+c.key+'" style="width:10px;height:10px;border-radius:999px;background:'+dot+';display:inline-block"></span></span>'
+        +'<span class="block text-xs font-semibold text-fog" style="margin-top:.5rem">'+esc(T(c.label))+'</span>'
+        +(c.detail?'<span class="block text-xs text-dim2" style="margin-top:.125rem">'+esc(c.detail)+'</span>':"")
+        +'</button>';
+    }).join("")+'</div>'
+    +'<h2 class="font-semibold text-fog" style="margin-top:1.25rem;font-size:15px">'+T("Manual checks")+'</h2>'
+    +'<div class="grid grid-cols-3 gap-2" style="margin-top:.5rem;gap:.5rem">'
+    +steps.map(function(s,i){
+      var r=SC.results[i];
+      var dot=!r?"var(--color-line)":r.result==="ok"?"var(--color-ok)":r.result==="issue"?"var(--color-err)":"var(--color-warn)";
+      return '<button type="button" onclick="scOpenStep('+i+')" class="rounded-2xl border bg-card text-start" style="padding:.75rem;border-color:var(--color-line);text-align:start">'
+        +'<span class="flex items-center justify-between"><span class="text-brand" style="display:flex">'+ic(stepTileIcon(s),"")+'</span><span style="width:10px;height:10px;border-radius:999px;background:'+dot+';display:inline-block"></span></span>'
+        +'<span class="block text-xs font-semibold text-fog" style="margin-top:.5rem">'+esc(T(s.label))+'</span></button>';
+    }).join("")+'</div>'
+    +'<video id="auto-cam" autoplay playsinline muted style="display:none"></video>'
+    +'<div class="flex gap-2" style="margin-top:1.5rem">'
+    +GhostBtn(T("Back to Home"),{cls:"flex-1",onclick:"scExit()"})
+    +PrimaryBtn(T("Review results"),{cls:"flex-1",onclick:"SC.phase='summary';render();window.scrollTo(0,0)"})+'</div></div>';
+  return h;
+}
+function scOpenStep(i){stopScStreams();SC.stepIdx=i;SC.phase="steps";render();window.scrollTo(0,0)}
+function runManualAuto(key){
+  if(!SC||!SC.auto)return;
+  var c=SC.auto.checks.find(function(x){return x.key===key});if(!c||c._running)return;
+  c._running=true;c.status="pending";c.detail="";
+  var d=document.getElementById("manual-auto-dot-"+key);if(d)d.style.background="var(--color-mute)";
+  runAutoCheck(c).then(function(r){c._running=false;c.status=r.status;c.detail=r.detail;autoStopStreams();render()}).catch(function(){c._running=false;c.status="unknown";c.detail=T("Couldn't determine");render()});
+}
 function cleanupAccountsOnce(){
   try{
     var owner=DB.customers.find(function(c){return String(c.email||"").toLowerCase()===OWNER_EMAIL});
