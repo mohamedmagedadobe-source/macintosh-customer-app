@@ -1,1 +1,17 @@
-{"dependencies":{"nodemailer":"^6.10.1"},"description":"Macintosh customer app — static front-end + Vercel serverless functions that send real email verification codes via Gmail SMTP.","engines":{"node":">=18"},"name":"macintosh-customer-app","private":true,"scripts":{"test:api":"node --check api/_lib.js && node --check api/send-code.js && node --check api/verify-code.js && echo API syntax OK"},"type":"module","version":"1.0.0"}
+{
+  "dependencies": {
+    "nodemailer": "^6.10.1",
+    "@libsql/client": "^0.18.0"
+  },
+  "description": "Macintosh customer app — static front-end + Vercel serverless functions that send real email verification codes via Gmail SMTP.",
+  "engines": {
+    "node": ">=18"
+  },
+  "name": "macintosh-customer-app",
+  "private": true,
+  "scripts": {
+    "test:api": "node --check api/_lib.js && node --check api/send-code.js && node --check api/verify-code.js && node --check api/chat.js && node --check api/tickets.js && node --check api/send-report.js && echo API syntax OK"
+  },
+  "type": "module",
+  "version": "1.0.0"
+}
