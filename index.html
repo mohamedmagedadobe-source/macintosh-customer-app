@@ -2547,7 +2547,33 @@ function submitLogin(){
   } else {
     acct=DB.customers.find(function(c){return c.phone&&phoneKey(c.phone)&&phoneKey(c.phone)===phoneKey(L.phone)})||null;
   }
-  if(!acct){L.error=L.method==="email"?T("No account found with this email. Create an account first."):T("No account found with this number. Create an account first.");render();return}
+  if(!acct&&L.method!=="email"){L.error=T("No account found with this number. Create an account first.");render();return}
+  if(!acct&&L.method==="email"){
+    /* No local copy — the account may still exist on the SERVER
+       (created on another device). Go to the server first; only
+       show "no account" if the server says so. */
+    L.busy=true;render();
+    var emailKey0=L.email.trim().toLowerCase();
+    var passwordTyped0=L.password;
+    authApi("login",{email:emailKey0,password:passwordTyped0}).then(function(r){
+      L.busy=false;
+      if(r.data&&r.data.ok&&r.data.account){
+        setSessionToken(r.data.token);
+        var c0=serverAccountToLocal(r.data.account);
+        DB.currentCustomerId=c0.id;persistLocal();syncShared();
+        finishAuth(T("Signed in — welcome back."));
+      } else if(r.data&&r.data.error==="wrong_password"){
+        L.error=T("Wrong password. Try again.");render();
+      } else if(r.data&&r.data.error==="no_account"){
+        L.error=T("No account found with this email. Create an account first.");render();
+      } else if(r.data&&r.data.error==="too_many_attempts"){
+        L.error=T("Too many attempts — try again in a few minutes.");render();
+      } else {
+        L.error=T("Couldn't reach the server — check your connection and try again.");render();
+      }
+    });
+    return;
+  }
   L.busy=true;render();
   if(L.method!=="email"){
     /* Phone sign-in has no server account key (accounts are keyed by
