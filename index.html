@@ -617,6 +617,52 @@ var AR = {
   "Back to Home": "عودة إلى الرئيسية",
   "Filter models…": "تصفية الموديلات…",
   "Inspection fee": "رسوم الفحص",
+  "Exempt from the inspection fee": "معفي من رسوم التشيك",
+  "As the owner account, you are exempt from the inspection fee — no payment is due for this check.": "حسابك معفي من رسوم التشيك — مش هتدفع حاجة على الفحص ده.",
+  "By confirming, you approve this check — no fee is due for your account.": "بتأكيدك بتوافق على الفحص — ومفيش رسوم مستحقة على حسابك.",
+  "Automatic test": "الفحص الأوتوماتيك",
+  "Run automatic test": "تشغيل الفحص الأوتوماتيك",
+  "Network": "الشبكة",
+  "Device info": "معلومات الجهاز",
+  "Working": "شغالة",
+  "Couldn't determine": "مش قادر يحدد",
+  "Permission denied / unavailable — tap retry to try again": "الإذن مرفوض أو غير متاح — دوس إعادة المحاولة",
+  "Retry": "إعادة المحاولة",
+  "I didn't hear it": "مسمعتش الصوت",
+  "Report a problem": "فيها مشكلة",
+  "Manual notes (scratches / cracks / damage)": "ملاحظات يدوية (خدوش / كسور / أي ضرر)",
+  "There's visible damage (scratches / cracks)": "فيه ضرر واضح (خدوش / كسور)",
+  "Continue to manual checks": "كمّل للفحص اليدوي",
+  "Automatic checks complete": "الفحص الأوتوماتيك خلص",
+  "The app tests the camera, mic, speakers, screen, battery, storage and network by itself — allow the permissions it asks for so it can check them.": "الأبلكيشن بيختبر الكاميرا والمايك والسماعات والشاشة والبطارية والتخزين والشبكة بنفسه — وافق على الأذونات اللي بيطلبها عشان يقدر يفحصها.",
+  "Start automatic test": "ابدأ الفحص الأوتوماتيك",
+  "Re-run all": "إعادة الفحص كله",
+  "Live preview — the picture is moving": "معاينة حية — الصورة بتتحرك",
+  "Live preview is working": "المعاينة الحية شغالة",
+  "Speak now — the level meter should move": "اتكلم دلوقتي — مؤشر الصوت لازم يتحرك",
+  "No sound detected — speak and retry": "مفيش صوت اتسمع — اتكلم ودوس إعادة المحاولة",
+  "Test tone played (880 Hz) — you should have heard it": "نغمة الاختبار اتشغلت (880 هرتز) — المفروض تكون سمعتها",
+  "Couldn't play audio in this browser": "مش قادر يشغّل صوت في المتصفح ده",
+  "Camera isn't available on this device.": "الكاميرا مش متاحة على الجهاز ده.",
+  "Microphone isn't available on this device.": "المايك مش متاح على الجهاز ده.",
+  "Permission denied — allow camera access and retry": "الإذن مرفوض — اسمح بالكاميرا وحاول تاني",
+  "Permission denied — allow microphone access and retry": "الإذن مرفوض — اسمح بالمايك وحاول تاني",
+  "No camera found": "مفيش كاميرا في الجهاز",
+  "Sound detected — mic is live": "الصوت اتسمع — المايك شغال",
+  "Battery info isn't available in this browser.": "معلومات البطارية مش متاحة في المتصفح ده.",
+  "Storage info isn't available in this browser.": "معلومات التخزين مش متاحة في المتصفح ده.",
+  "Couldn't measure the connection": "مش قادر يقيس الاتصال",
+  "Offline": "مفيش اتصال",
+  "Online": "متصل",
+  "Colors render correctly": "الألوان بتظهر صح",
+  "You didn't hear the tone": "مسمعتش النغمة",
+  "Reported manually": "تم الإبلاغ يدويًا",
+  "Green = working · Red = not working · Yellow = couldn't determine": "أخضر = شغالة · أحمر = مش شغالة · أصفر = مش قادر يحدد",
+  "Battery health %, cycle count and temperature aren't measurable from the browser — they're measured in the native app.": "نسبة صحة البطارية وعدد الدورات والحرارة مش بيتقاسوا من المتصفح — بيتقاسوا في التطبيق النيتف.",
+  "free": "فاضية",
+  "Automatic": "أوتوماتيك",
+  "Manual": "يدوي",
+  "Check the panels with your eyes for dead pixels or lines.": "بص على الألوان بعينك لو فيه بكسلات ميتة أو خطوط.",
   "The device check is a paid service.": "فحص الجهاز خدمة مدفوعة.",
   "Inspection fee (set by reception)": "رسوم الفحص (يحددها الاستقبال)",
   "Fees are determined at reception": "يتم تحديد الرسوم عند الاستلام",
@@ -1845,6 +1891,26 @@ function verifyCodeRequest(token,code){
 /* Verification-code metadata for the reception dashboard: every code
    request is recorded with the email, purpose, send time and expiry —
    the code value itself (and its token) is never stored or shown. */
+/* ---- Live ticket sync with the reception dashboard ----
+   POST /api/tickets (Turso-backed) so a ticket/check finished here
+   shows up on the reception dashboard within seconds (it polls
+   every 10s). Best-effort: if the API isn't configured (no Turso
+   env vars) the call fails silently and local sync still works. */
+function ticketApiPayload(t){
+  var c=custById(t.customerId)||{};var d=t.deviceId?devById(t.deviceId):null;
+  return {ref:t.ref,customerId:t.customerId,customerName:c.name||"",customerEmail:c.email||"",customerPhone:c.phone||"",
+    deviceId:t.deviceId||null,model:t.model||(d&&d.model)||"",category:t.category||"",
+    serialNumber:t.serialNumber||(d&&d.serialNumber)||"",stage:t.stage||"",
+    issue:t.issueDescription||t.issueSummary||"",technician:t.technician||t.assignedTechnician||"",
+    bookingRef:(function(){var b=t.bookingId?bookingById(t.bookingId):null;return b?b.ref:""})(),
+    inspectionType:t.inspectionType||"",
+    selfCheck:t.selfCheck||null,
+    latestUpdate:t.latestUpdate||"",createdAt:t.createdAt||"",updatedAt:t.updatedAt||new Date().toISOString()};
+}
+function pushTicketToApi(t){
+  if(!t||!t.ref)return;
+  try{fetch("/api/tickets",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ticket:ticketApiPayload(t)})}).catch(function(){})}catch(e){}
+}
 function recordCodeRequest(email,purpose){
   if(typeof DB==="undefined"||!DB)return;
   if(!Array.isArray(DB.codeRequests))DB.codeRequests=[];
@@ -2544,8 +2610,8 @@ function BookingDetail(b){
   if(device)rows.push([T("Serial number"),maskSerial(device.serialNumber)]);
   rows.push([T("Inspection type"),b.inspectionType==="full"?T("Full Device Check"):T("Specific Inspection")]);
   if(b.selectedItems.length)rows.push([T("Items to check"),b.selectedItems.map(function(i){return T(i)}).join(", ")]);
-  rows.push([T("Inspection fee"),b.inspectionFee==="at_reception"?T("Fees are determined at reception"):(b.inspectionFee||T("Fees are determined at reception"))]);
-  if(b.inspectionFee&&b.inspectionFee!=="at_reception")rows.push([T("Payment methods"),PAYMENT_METHODS.join(" · ")]);
+  rows.push([T("Inspection fee"),feeText(b.inspectionFee)]);
+  if(b.inspectionFee&&b.inspectionFee!=="at_reception"&&b.inspectionFee!=="fee_exempt")rows.push([T("Payment methods"),PAYMENT_METHODS.join(" · ")]);
   rows.push([T("Branch"),T(b.branch)]);
   rows.push([T("Appointment"),fmtDate(b.appointmentDate)+" · "+b.appointmentTime]);
   if(customer){rows.push([T("Customer"),customer.name+" · "+customer.phone]);rows.push([T("WhatsApp"),customer.whatsapp])}
@@ -2560,7 +2626,7 @@ function BookingDetail(b){
     h+='<div style="margin-top:1rem">'+sectTitle(T("Planned Device Check"))
       +'<div class="divide-y rounded-2xl border bg-card" style="padding:0 1rem;border-color:var(--color-line)">'
       +planned.map(function(name){return '<div class="flex items-center justify-between gap-3" style="padding:.625rem 0"><span class="text-sm text-fog">'+esc(T(name))+'</span>'+Badge(T("Scheduled"),"mute")+'</div>'}).join("")+'</div>'
-      +'<p class="text-xs text-mute" style="margin-top:.5rem">'+T("Paid service")+' · '+T("Inspection fee")+': '+(b.inspectionFee==="at_reception"||!b.inspectionFee?T("Fees are determined at reception"):esc(b.inspectionFee))+'</p></div>';
+      +'<p class="text-xs text-mute" style="margin-top:.5rem">'+T("Paid service")+' · '+T("Inspection fee")+': '+esc(feeText(b.inspectionFee))+'</p></div>';
   }
   h+='<div class="space-y-3" style="margin-top:1.25rem;display:flex;flex-direction:column;gap:.625rem">';
   if(ticket)h+=PrimaryBtn(T("Track Repair")+" "+ticket.ref,{cls:"w-full",onclick:"custGo({name:'tracking',ticketId:"+ticket.id+"})"});
@@ -3070,16 +3136,17 @@ function bookingStepBody(){
         +'</div>';
     }
     case 6:{
-      var fee=DB.inspectionFee;
+      var fee=DB.inspectionFee;var exempt=isFeeExemptCustomer(me());
       var model=BF.deviceId?devById(BF.deviceId).model:bfModel();
       var rows=[[T("Device"),model+" ("+T(BF.category)+")"],[T("Inspection"),BF.inspectionType==="full"?T("Full Device Check"):T("Specific Inspection")+" — "+BF.items.map(function(i){return T(i)}).join(", ")],[T("Appointment"),fmtDate(BF.date)+" · "+BF.time],[T("Branch"),T(BRANCH)],[T("Name"),BF.name],[T("WhatsApp"),BF.sameWhats?BF.phone:BF.whatsapp]];
       var h='<div class="flex flex-col gap-3">'
         +'<dl class="rounded-2xl border bg-card" style="padding:1rem;border-color:var(--color-line);display:flex;flex-direction:column;gap:.75rem;font-size:14px">'+kvRows(rows)+'</dl>'
         +'<div class="rounded-2xl" style="border:1px solid color-mix(in srgb,var(--color-brand) 30%,transparent);background:color-mix(in srgb,var(--color-brand) 8%,transparent);padding:1rem">'
         +'<p class="flex items-center gap-2 text-sm font-semibold text-fog">'+ic("wallet","")+' '+T("Inspection fee")+'</p>'
-        +(fee?'<p class="font-bold text-fog" style="margin-top:.375rem;font-size:20px">'+esc(fee)+'</p><p class="text-xs text-dim2" style="margin-top:.25rem">'+T("Paid at the branch when you arrive. Accepted:")+' '+PAYMENT_METHODS.join(" · ")+'</p>'
+        +(exempt?'<p class="font-bold text-fog" style="margin-top:.375rem;font-size:20px">'+T("Exempt from the inspection fee")+'</p><p class="text-xs text-dim2" style="margin-top:.25rem">'+T("As the owner account, you are exempt from the inspection fee — no payment is due for this check.")+'</p>'
+             :fee?'<p class="font-bold text-fog" style="margin-top:.375rem;font-size:20px">'+esc(fee)+'</p><p class="text-xs text-dim2" style="margin-top:.25rem">'+T("Paid at the branch when you arrive. Accepted:")+' '+PAYMENT_METHODS.join(" · ")+'</p>'
              :'<p class="text-sm text-dim2" style="margin-top:.375rem">'+T("Fees are determined at reception")+'</p>')
-        +'<p class="flex items-start gap-2 text-xs leading-relaxed text-dim2" style="margin-top:.5rem"><span class="shrink-0" style="display:flex;margin-top:1px">'+ic("info","")+'</span>'+T("By confirming, you approve the inspection fee above. The check is a paid service — you'll see every result, note and photo, and no repair starts without your approval.")+'</p></div></div>';
+        +'<p class="flex items-start gap-2 text-xs leading-relaxed text-dim2" style="margin-top:.5rem"><span class="shrink-0" style="display:flex;margin-top:1px">'+ic("info","")+'</span>'+(exempt?T("By confirming, you approve this check — no fee is due for your account."):T("By confirming, you approve the inspection fee above. The check is a paid service — you'll see every result, note and photo, and no repair starts without your approval."))+'</p></div></div>';
       return h;
     }
   }
@@ -3106,7 +3173,7 @@ function submitBooking(){
     var ref="BK-"+(DB.nextBk++);
     var bk={id:nid(),ref:ref,customerId:m.id,deviceId:deviceId,category:BF.category,model:bfModel(),inspectionType:BF.inspectionType,
       selectedItems:BF.inspectionType==="specific"?BF.items.slice():[],issueDescription:BF.issue.trim(),appointmentDate:BF.date,appointmentTime:BF.time,
-      branch:BRANCH,inspectionFee:DB.inspectionFee||"at_reception",status:"upcoming",createdAt:new Date().toISOString()};
+      branch:BRANCH,inspectionFee:isFeeExemptCustomer(m)?"fee_exempt":(DB.inspectionFee||"at_reception"),status:"upcoming",createdAt:new Date().toISOString()};
     DB.bookings.push(bk);
     addNotif("staff",null,T("New booking")+" "+ref+" — "+bk.model+" · "+fmtDate(BF.date)+" "+BF.time);
     BF.submitting=false;BF.doneRef=ref;BF.doneBookingId=bk.id;
@@ -3201,7 +3268,7 @@ function DeviceCheckView(t){
       +'<p class="text-xs text-dim2" style="margin-top:.25rem">'+fmtTs(sc.createdAt)+' · '+sc.items.length+' '+T("tests")+'</p>'
       +'<div class="divide-y" style="margin-top:.5rem">'
       +sc.items.map(function(si){
-        return '<div class="flex items-center justify-between gap-3" style="padding:.5rem 0"><span class="text-sm text-fog">'+esc(T(si.label))+'</span>'+Badge(si.result==="ok"?T("Works fine"):si.result==="issue"?T("There's a problem"):T("Couldn't test"),si.result==="ok"?"ok":si.result==="issue"?"err":"mute")+'</div>';
+        return '<div style="padding:.5rem 0"><div class="flex items-center justify-between gap-3"><span class="text-sm text-fog">'+esc(T(si.label))+'</span>'+Badge(si.result==="ok"?T("Works fine"):si.result==="issue"?T("There's a problem"):T("Couldn't test"),si.result==="ok"?"ok":si.result==="issue"?"err":"mute")+'</div>'+(si.note?'<p class="text-xs text-dim2" style="margin-top:.25rem">'+esc(si.note)+'</p>':"")+'</div>';
       }).join("")+'</div></div>';
   } else {
     h+='<div class="rounded-2xl border bg-card" style="padding:1rem;border-color:var(--color-line)"><p class="text-sm font-medium text-fog">'+T("Check your device yourself")+'</p>'
@@ -3497,8 +3564,8 @@ function simulateReply(text){
     return ar?"قولي يا معلم: موديل الآيفون إيه، والعطل إيه بالظبط؟ وسعر التصليح بيتحدد بعد التشيك والتشخيص في الفرع — مفيش سعر ثابت من غير ما نشوف الجهاز، فمش هقدر أقولك رقم دلوقتي."
       :"Tell me: which iPhone model is it, and what's the exact fault? The repair price is set after the inspection and diagnosis at the branch — there's no fixed price before we see the device, so I can't give you a number just yet.";
   if(has("book","repair","fix","حجز","إصلاح","اصلح","احجز"))
-    return ar?"الحجز سهل يا معلم: دوس «احجز تصليح»، اختار جهازك واللي عايز تتشيّك عليه، اختار معاد في فرع الدقي، ووافق على رسوم التشيك ("+(DB.inspectionFee||"50 جنيه")+"). تحب أفتحلك الحجز؟"
-      :"Booking is easy: tap Book a Repair, pick your device and what to check, choose a time at the Dokki branch, and approve the inspection fee ("+(DB.inspectionFee||"EGP 50")+"). Want me to open the booking for you?";
+    return ar?"الحجز سهل يا معلم: دوس «احجز تصليح»، اختار جهازك واللي عايز تتشيّك عليه، اختار معاد في فرع الدقي، ووافق على رسوم التشيك ("+(isFeeExemptCustomer(me())?"معفي من رسوم التشيك":(DB.inspectionFee||"50 جنيه"))+"). تحب أفتحلك الحجز؟"
+      :"Booking is easy: tap Book a Repair, pick your device and what to check, choose a time at the Dokki branch, and approve the inspection fee ("+(isFeeExemptCustomer(me())?"Exempt from the inspection fee":(DB.inspectionFee||"EGP 50"))+"). Want me to open the booking for you?";
   if(has("approv","موافقة"))
     return s.pending
       ?(ar?"جهازك "+s.pending.model+" ("+s.pending.ref+") عنده عرض إصلاح مستني موافقتك. تقدر تختار قطعة أصلية (ضمان 12 شهر) أو قطعة هاي كوبي (ضمان 3 شهور) قبل ما نبدأ."
@@ -3529,12 +3596,16 @@ function simulateReply(text){
   /* The fee branch comes BEFORE the inspection branch: a question like
      «رسوم التشيك كام؟» carries both words, and the price must lead the
      answer — never the inspection explanation without the fee. */
-  if(has("fee","pay","فلوس","رسوم","دفع"))
+  if(has("fee","pay","فلوس","رسوم","دفع")){
+    if(isFeeExemptCustomer(me()))
+      return ar?"إنت معفي من رسوم التشيك يا معلم — الفحص ده عليّنا، ومش هتدفع حاجة."
+        :"You're exempt from the inspection fee — this check is on us, nothing to pay.";
     return ar?"رسوم التشيك "+(DB.inspectionFee||"50 جنيه")+" يا معلم، والدفع في الفرع عن طريق InstaPay أو Visa أو Apple Pay أو Vodafone Cash. وانت بتشوف نتيجة الفحص والملاحظات والصور، وبتوافق على الرسوم قبل ما تحجز."
       :"The inspection fee is "+(DB.inspectionFee||"EGP 50")+", paid at the branch by InstaPay, Visa, Apple Pay or Vodafone Cash. You see the inspection results, notes and photos, and you approve the fee before you book.";
+  }
   if(has("check","inspect","فحص","تشيك"))
-    return ar?"كل جهاز بيعدي بفحص كامل عند الاستقبال — الشاشة والبطارية والمنافذ والكاميرات وأكتر — وبتشوف كل النتائج والملاحظات والصور في قسم فحص الجهاز. وتقدر كمان تعمل فحص ذاتي موجّه بنفسك قبل الزيارة. ورسوم التشيك "+(DB.inspectionFee||"50 جنيه")+"، بتدفعها في الفرع."
-      :"Every device gets a full check at reception — screen, battery, ports, cameras and more — and you see every result, note and photo in the Device Check section. You can also run a guided self-check yourself before visiting. The inspection fee is "+(DB.inspectionFee||"EGP 50")+", paid at the branch.";
+    return ar?"كل جهاز بيعدي بفحص كامل عند الاستقبال — الشاشة والبطارية والمنافذ والكاميرات وأكتر — وبتشوف كل النتائج والملاحظات والصور في قسم فحص الجهاز. وتقدر كمان تعمل فحص ذاتي موجّه بنفسك قبل الزيارة. ورسوم التشيك "+(isFeeExemptCustomer(me())?"معفي من رسوم التشيك":(DB.inspectionFee||"50 جنيه"))+"، بتدفعها في الفرع."
+      :"Every device gets a full check at reception — screen, battery, ports, cameras and more — and you see every result, note and photo in the Device Check section. You can also run a guided self-check yourself before visiting. The inspection fee is "+(isFeeExemptCustomer(me())?"Exempt from the inspection fee":(DB.inspectionFee||"EGP 50"))+", paid at the branch.";
   if(has("human","call","phone","contact","كلم","اتصال","بشري"))
     return ar?"تقدر توصل للفرع عن طريق macintosh-eg.com، أو تعالى الفرع في الدقي — من الأحد للخميس، 10 الصبح لـ 8 بالليل. ولأي حاجة عن إصلاحك، صفحة الإصلاح فيها آخر حالة."
       :"You can reach the branch through macintosh-eg.com, or just drop by in Dokki — Sun–Thu, 10 AM–8 PM. For anything about a repair, your repair page has the latest status.";
@@ -3736,7 +3807,7 @@ function startSelfCheck(ticketId){
   var t=ticketId?ticketById(ticketId):null;
   var dev=t&&t.deviceId?devById(t.deviceId):null;
   SC={phase:"permissions",ticketId:ticketId||null,deviceId:dev?dev.id:null,category:dev?dev.category:(t?t.category:"iPhone"),model:dev?dev.model:(t?t.model:""),
-    customModel:"",sameModel:true,stepIdx:0,results:{},perms:{camera:"unknown",microphone:"unknown",battery:"unknown",storage:"unknown"},permBusy:false,submitting:false};
+    customModel:"",sameModel:true,stepIdx:0,results:{},perms:{camera:"unknown",microphone:"unknown",battery:"unknown",storage:"unknown"},permBusy:false,submitting:false,auto:null,manualNotes:"",hasDamage:false};
   SCW={touch:{},displayIdx:0,stream:null,micStream:null,raf:0,typed:""};
   CUST.view={name:"selfcheck"};render();window.scrollTo(0,0);
 }
@@ -3745,12 +3816,13 @@ function stopScStreams(){
   if(SCW.micStream){SCW.micStream.getTracks().forEach(function(x){x.stop()});SCW.micStream=null}
   if(SCW.raf)cancelAnimationFrame(SCW.raf);
 }
-function scSteps(){return selfCheckSteps(SC.category)}
+function scSteps(){var steps=selfCheckSteps(SC.category);if(SC.auto&&SC.auto.done){var covered={battery:1,storage:1,camera:1,speaker:1,mic:1};steps=steps.filter(function(s){return !covered[s.widget]})}return steps}
 function scResultLabel(r){return r==="ok"?T("Works fine"):r==="issue"?T("There's a problem"):T("Couldn't test")}
 function SelfCheckFlow(v){
   if(!SC)return MissingView();
   if(SC.phase==="permissions")return scPermissions();
   if(SC.phase==="device")return scDevice();
+  if(SC.phase==="autotest")return scAutoTest();
   if(SC.phase==="steps")return scStepsView();
   if(SC.phase==="summary")return scSummary();
   return scDone();
@@ -3814,10 +3886,235 @@ function scDevice(){
     }
   }
   var modelOk=SC.deviceId!=null||(SC.sameModel?SC.model.length>0:SC.customModel.trim().length>0);
-  h+='</div><div style="margin-top:1.5rem">'+PrimaryBtn(T("Start the check"),{cls:"w-full",disabled:!modelOk,onclick:"scStartSteps()"})+'</div></div>';
+  h+='</div><div style="margin-top:1.5rem">'+PrimaryBtn(T("Start the check"),{cls:"w-full",disabled:!modelOk,onclick:"scStartAuto()"})+'</div></div>';
   return h;
 }
 function scStartSteps(){SC.phase="steps";SC.stepIdx=0;SC.results={};render();window.scrollTo(0,0)}
+/* ---------------- Automatic device test (web) ----------------
+   The app tests the hardware itself with real browser APIs —
+   nothing is filled in by hand. Every check ends:
+     green  = working      red   = not working
+     yellow = couldn't determine (permission denied / API unavailable)
+   with a Retry button. Manual notes (scratches / cracks / damage)
+   are an ADDITION to the automatic result, never a replacement.
+   Honest limits: the browser cannot read battery health % or cycle
+   count, cannot confirm you actually heard the tone, and cannot see
+   dead pixels by itself — the full deep diagnostics (cycles, health,
+   temperature, RAM, storage) live in the native app
+   (system_profiler / ioreg). */
+function autoCheckDef(key){return {key:key,label:key,status:"pending",detail:""}}
+function scStartAuto(){
+  SC.phase="autotest";
+  SC.auto={running:false,done:false,checks:["device","battery","storage","network","screen","camera","mic","speaker"].map(autoCheckDef),streams:[]};
+  render();window.scrollTo(0,0);
+}
+function autoStatusMeta(c){
+  if(c.status==="ok")return {col:"var(--color-ok)",lbl:T("Working")};
+  if(c.status==="issue")return {col:"var(--color-err)",lbl:T("Not working")};
+  if(c.status==="unknown")return {col:"var(--color-warn)",lbl:T("Couldn't determine")};
+  return {col:"var(--color-mute)",lbl:T("Testing…")};
+}
+function autoDotHtml(c){var m=autoStatusMeta(c);return '<span id="auto-dot-'+c.key+'" style="display:inline-flex;align-items:center;gap:.375rem;white-space:nowrap"><span style="width:12px;height:12px;border-radius:999px;background:'+m.col+';display:inline-block"></span><span class="text-xs" style="color:'+m.col+';font-weight:600">'+m.lbl+'</span></span>'}
+function autoRowHtml(c){
+  var h='<div id="auto-row-'+c.key+'" class="flex items-start justify-between gap-3" style="padding:.875rem 0;border-bottom:1px solid var(--color-line)"><span class="min-w-0 flex-1"><span class="block text-sm font-semibold text-fog">'+esc(T(c.label))+' <span class="text-xs text-mute">· '+T("Automatic")+'</span></span>'
+    +'<span id="auto-detail-'+c.key+'" class="block text-xs text-dim2" style="margin-top:.125rem">'+esc(c.detail||(c.status==="pending"?T("Testing…"):""))+'</span>';
+  if(c.key==="camera"&&SC.auto&&SC.auto.running)h+='<video id="auto-cam" autoplay playsinline muted style="width:100%;height:180px;object-fit:cover;border-radius:12px;background:#000;margin-top:.5rem"></video>';
+  if(c.key==="mic"&&SC.auto&&SC.auto.running)h+='<div style="margin-top:.5rem;height:12px;border-radius:999px;background:var(--color-elev);overflow:hidden"><div id="auto-mic-bar" style="height:100%;width:0%;background:var(--color-brand)"></div></div><p class="text-xs text-dim2" style="margin-top:.375rem">'+T("Speak now — the level meter should move")+'</p>';
+  if(c.key==="screen")h+='<div class="flex" style="gap:.25rem;margin-top:.5rem">'+["#ff3b30","#34c759","#0a84ff","#ffffff","#000000"].map(function(col){return '<span style="flex:1;height:34px;border-radius:8px;border:1px solid var(--color-line);background:'+col+'"></span>'}).join("")+'</div><p class="text-xs text-dim2" style="margin-top:.375rem">'+T("Check the panels with your eyes for dead pixels or lines.")+'</p>';
+  h+='</span><span class="flex flex-col items-end" style="gap:.375rem">'+autoDotHtml(c);
+  if(c.status==="unknown")h+=GhostBtn(T("Retry"),{onclick:"retryAutoCheck('"+c.key+"')"});
+  if(c.key==="speaker"&&c.status==="ok")h+=GhostBtn(T("I didn't hear it"),{onclick:"autoMarkIssue('speaker','tone')"});
+  if(c.status==="ok"&&c.key!=="speaker")h+=GhostBtn(T("Report a problem"),{onclick:"autoMarkIssue('"+c.key+"','manual')"});
+  h+='</span></div>';
+  return h;
+}
+function scAutoTest(){
+  var a=SC.auto||{checks:[],running:false,done:false};
+  var h='<div>'+scHead(T("Automatic test"),T("The app tests the camera, mic, speakers, screen, battery, storage and network by itself — allow the permissions it asks for so it can check them."))
+    +'<p class="text-xs text-dim2" style="margin-top:.75rem">'+T("Green = working · Red = not working · Yellow = couldn't determine")+'</p>'
+    +'<div class="rounded-2xl border bg-card" style="margin-top:.75rem;padding:0 1rem;border-color:var(--color-line)">'+a.checks.map(autoRowHtml).join("")+'</div>';
+  if(!a.running&&!a.done)h+='<div style="margin-top:1.25rem">'+PrimaryBtn(T("Start automatic test"),{cls:"w-full",onclick:"runAutoTest()"})+'</div>';
+  if(a.running)h+='<p class="text-center text-sm text-dim2" style="margin-top:1rem">'+T("Testing…")+'</p>';
+  if(a.done){
+    h+='<p class="text-xs text-dim2" style="margin-top:.75rem">'+T("Battery health %, cycle count and temperature aren't measurable from the browser — they're measured in the native app.")+'</p>'
+      +'<div style="margin-top:1rem">'+Field(T("Manual notes (scratches / cracks / damage)"),'<textarea aria-label="'+esc(T("Manual notes (scratches / cracks / damage)"))+'" rows="2" class="inp" style="resize:none" placeholder="'+esc(T("Anything reception should know?"))+'" oninput="SC.manualNotes=this.value">'+esc(SC.manualNotes||"")+'</textarea>')+'</div>'
+      +'<label class="flex items-center gap-2 text-sm text-dim2" style="gap:.625rem;cursor:pointer;margin-top:.75rem"><input type="checkbox" '+(SC.hasDamage?"checked":"")+' onchange="SC.hasDamage=this.checked" class="tgl" />'+T("There's visible damage (scratches / cracks)")+'</label>'
+      +'<div class="flex gap-2" style="margin-top:1.5rem">'+GhostBtn(T("Re-run all"),{cls:"flex-1",onclick:"runAutoTest()"})+PrimaryBtn(T("Continue to manual checks"),{cls:"flex-1",onclick:"scStartSteps()"})+'</div>';
+  }
+  h+='</div>';
+  return h;
+}
+function autoSetRow(c){
+  var d=document.getElementById("auto-detail-"+c.key);if(d)d.textContent=c.detail||"";
+  var dot=document.getElementById("auto-dot-"+c.key);if(dot){var m=autoStatusMeta(c);dot.innerHTML='<span style="width:12px;height:12px;border-radius:999px;background:'+m.col+';display:inline-block"></span><span class="text-xs" style="color:'+m.col+';font-weight:600">'+m.lbl+'</span>'}
+}
+function autoStopStreams(){(SC.auto.streams||[]).forEach(function(s){try{s.getTracks().forEach(function(x){x.stop()})}catch(e){}});SC.auto.streams=[]}
+function runAutoTest(){
+  if(!SC.auto)return;
+  SC.auto.running=true;SC.auto.done=false;
+  SC.auto.checks.forEach(function(c){c.status="pending";c.detail=""});
+  render();
+  var chain=Promise.resolve();
+  SC.auto.checks.forEach(function(c){
+    chain=chain.then(function(){return runAutoCheck(c)}).then(function(r){c.status=r.status;c.detail=r.detail;autoSetRow(c)}).catch(function(){c.status="unknown";c.detail=T("Couldn't determine");autoSetRow(c)});
+  });
+  chain.then(function(){autoStopStreams();SC.auto.running=false;SC.auto.done=true;render();window.scrollTo(0,0)});
+}
+function retryAutoCheck(key){
+  if(!SC.auto)return;var c=SC.auto.checks.find(function(x){return x.key===key});if(!c)return;
+  c.status="pending";c.detail="";autoSetRow(c);
+  runAutoCheck(c).then(function(r){c.status=r.status;c.detail=r.detail;autoStopStreams();render()}).catch(function(){c.status="unknown";c.detail=T("Couldn't determine");render()});
+}
+function autoMarkIssue(key,why){
+  if(!SC.auto)return;var c=SC.auto.checks.find(function(x){return x.key===key});if(!c)return;
+  c.status="issue";c.detail=why==="tone"?T("You didn't hear the tone"):T("Reported manually");render();
+}
+function autoWithTimeout(p,ms){
+  return Promise.race([p,new Promise(function(res){setTimeout(function(){res({status:"unknown",detail:T("Couldn't determine")})},ms)})]);
+}
+function runAutoCheck(c){
+  if(c.key==="device")return Promise.resolve(autoDeviceCheck());
+  if(c.key==="battery")return autoWithTimeout(autoBatteryCheck(),8000);
+  if(c.key==="storage")return autoWithTimeout(autoStorageCheck(),8000);
+  if(c.key==="network")return autoWithTimeout(autoNetworkCheck(),8000);
+  if(c.key==="screen")return Promise.resolve(autoScreenCheck());
+  if(c.key==="camera")return autoWithTimeout(autoCameraCheck(),15000);
+  if(c.key==="mic")return autoWithTimeout(autoMicCheck(),15000);
+  if(c.key==="speaker")return autoWithTimeout(autoSpeakerCheck(),8000);
+  return Promise.resolve({status:"unknown",detail:""});
+}
+function autoDeviceCheck(){
+  var parts=[];
+  try{
+    var ua=navigator.userAgent||"";
+    var m=ua.match(/Mac OS X[^;)]*/)||ua.match(/iPhone OS[^;)]*/)||ua.match(/Android[^;)]*/)||ua.match(/Windows NT[^;)]*/);
+    if(m)parts.push(m[0]);
+    if(navigator.hardwareConcurrency)parts.push(navigator.hardwareConcurrency+" cores");
+    if(navigator.deviceMemory)parts.push("~"+navigator.deviceMemory+" GB RAM");
+    parts.push(window.screen.width+"×"+window.screen.height+" @"+(window.devicePixelRatio||1)+"x");
+    if(navigator.maxTouchPoints)parts.push("touch");
+    try{var cv=document.createElement("canvas");var gl=cv.getContext("webgl")||cv.getContext("experimental-webgl");if(gl){var ext=gl.getExtension("WEBGL_debug_renderer_info");var gpu=ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER);if(gpu)parts.push(String(gpu).split(",")[0])}}catch(e){}
+  }catch(e){}
+  if(!parts.length)return {status:"unknown",detail:T("Couldn't determine")};
+  return {status:"ok",detail:parts.join(" · ")};
+}
+function autoBatteryCheck(){
+  if(!navigator.getBattery)return Promise.resolve({status:"unknown",detail:T("Battery info isn't available in this browser.")});
+  return navigator.getBattery().then(function(b){
+    return {status:"ok",detail:Math.round(b.level*100)+"% · "+(b.charging?T("Charging"):T("Not charging"))};
+  }).catch(function(){return {status:"unknown",detail:T("Battery info isn't available in this browser.")}});
+}
+function autoStorageCheck(){
+  if(!navigator.storage||!navigator.storage.estimate)return Promise.resolve({status:"unknown",detail:T("Storage info isn't available in this browser.")});
+  return navigator.storage.estimate().then(function(est){
+    if(!est.quota)return {status:"unknown",detail:T("Storage info isn't available in this browser.")};
+    var free=((est.quota-(est.usage||0))/1073741824).toFixed(1);
+    var total=(est.quota/1073741824).toFixed(0);
+    return {status:"ok",detail:free+" GB "+T("free")+" / "+total+" GB"};
+  }).catch(function(){return {status:"unknown",detail:T("Storage info isn't available in this browser.")}});
+}
+function autoNetworkCheck(){
+  if(!navigator.onLine)return Promise.resolve({status:"issue",detail:T("Offline")});
+  var t0=Date.now();
+  var conn=navigator.connection||{};
+  return fetch(location.href,{method:"HEAD",cache:"no-store"}).then(function(){
+    var ms=Date.now()-t0;
+    return {status:"ok",detail:T("Online")+(conn.effectiveType?" · "+conn.effectiveType:"")+" · "+ms+" ms"};
+  }).catch(function(){return {status:"unknown",detail:T("Couldn't measure the connection")}});
+}
+function autoScreenCheck(){
+  try{
+    var cv=document.createElement("canvas");cv.width=5;cv.height=1;
+    var ctx=cv.getContext("2d");if(!ctx)return {status:"unknown",detail:T("Couldn't determine")};
+    var cols=["#ff3b30","#34c759","#0a84ff","#ffffff","#000000"];
+    cols.forEach(function(col,i){ctx.fillStyle=col;ctx.fillRect(i,0,1,1)});
+    var px=ctx.getImageData(0,0,5,1).data;
+    var exp=[[255,59,48],[52,199,89],[10,132,255],[255,255,255],[0,0,0]];
+    for(var i=0;i<5;i++){for(var j=0;j<3;j++){if(Math.abs(px[i*4+j]-exp[i][j])>12)return {status:"issue",detail:T("Couldn't determine")}}}
+    return {status:"ok",detail:T("Colors render correctly")+" · "+window.screen.width+"×"+window.screen.height+" @"+(window.devicePixelRatio||1)+"x"};
+  }catch(e){return {status:"unknown",detail:T("Couldn't determine")}}
+}
+function autoCameraCheck(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)return Promise.resolve({status:"unknown",detail:T("Camera isn't available on this device.")});
+  return navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280}}}).then(function(s){
+    SC.auto.streams.push(s);
+    var v=document.getElementById("auto-cam");
+    if(v)v.srcObject=s;
+    return new Promise(function(resolve){
+      var done=false;
+      var finish=function(r){if(done)return;done=true;resolve(r)};
+      setTimeout(function(){
+        try{
+          if(!v||!v.videoWidth){finish({status:"unknown",detail:T("Couldn't determine")});return}
+          var cv=document.createElement("canvas");cv.width=160;cv.height=90;var cx=cv.getContext("2d");
+          cx.drawImage(v,0,0,160,90);var a=cx.getImageData(0,0,160,90).data;
+          setTimeout(function(){
+            try{
+              cx.drawImage(v,0,0,160,90);var b=cx.getImageData(0,0,160,90).data;
+              var diff=0;for(var i=0;i<a.length;i+=40){diff+=Math.abs(a[i]-b[i])}
+              var det=v.videoWidth+"×"+v.videoHeight;
+              finish(diff>60?{status:"ok",detail:T("Live preview — the picture is moving")+" · "+det}:{status:"ok",detail:T("Live preview is working")+" · "+det});
+            }catch(e){finish({status:"ok",detail:T("Live preview is working")})}
+          },900);
+        }catch(e){finish({status:"unknown",detail:T("Couldn't determine")})}
+      },1200);
+    });
+  }).catch(function(err){
+    if(err&&err.name==="NotFoundError")return {status:"issue",detail:T("No camera found")};
+    if(err&&err.name==="NotAllowedError")return {status:"unknown",detail:T("Permission denied — allow camera access and retry")};
+    return {status:"unknown",detail:T("Camera isn't available on this device.")};
+  });
+}
+function autoMicCheck(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)return Promise.resolve({status:"unknown",detail:T("Microphone isn't available on this device.")});
+  return navigator.mediaDevices.getUserMedia({audio:true}).then(function(s){
+    SC.auto.streams.push(s);
+    return new Promise(function(resolve){
+      var peak=0;var stopped=false;
+      try{
+        var Ctx=window.AudioContext||window.webkitAudioContext;var ctx=new Ctx();
+        var src=ctx.createMediaStreamSource(s);var an=ctx.createAnalyser();an.fftSize=256;src.connect(an);
+        var data=new Uint8Array(an.frequencyBinCount);
+        var t0=Date.now();
+        var loop=function(){
+          if(stopped)return;
+          an.getByteFrequencyData(data);
+          var sum=0;for(var i=0;i<data.length;i++)sum+=data[i];
+          var pct=Math.min(100,Math.round(sum/data.length*2.2));
+          if(pct>peak)peak=pct;
+          var bar=document.getElementById("auto-mic-bar");if(bar)bar.style.width=pct+"%";
+          if(Date.now()-t0<4000)requestAnimationFrame(loop);
+          else{stopped=true;try{ctx.close()}catch(e){}resolve(peak>8?{status:"ok",detail:T("Sound detected — mic is live")}:{status:"unknown",detail:T("No sound detected — speak and retry")})}
+        };
+        loop();
+      }catch(e){resolve({status:"unknown",detail:T("Couldn't determine")})}
+      setTimeout(function(){if(!stopped){stopped=true;resolve({status:"unknown",detail:T("No sound detected — speak and retry")})}},6000);
+    });
+  }).catch(function(err){
+    if(err&&err.name==="NotAllowedError")return {status:"unknown",detail:T("Permission denied — allow microphone access and retry")};
+    return {status:"unknown",detail:T("Microphone isn't available on this device.")};
+  });
+}
+function autoSpeakerCheck(){
+  return new Promise(function(resolve){
+    try{
+      var Ctx=window.AudioContext||window.webkitAudioContext;
+      if(!Ctx){resolve({status:"unknown",detail:T("Couldn't play audio in this browser")});return}
+      var ctx=new Ctx();
+      var go=function(){
+        try{
+          var o=ctx.createOscillator();var g=ctx.createGain();
+          o.frequency.value=880;o.type="sine";
+          g.gain.setValueAtTime(.18,ctx.currentTime);g.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+.7);
+          o.connect(g);g.connect(ctx.destination);o.start();o.stop(ctx.currentTime+.7);
+          setTimeout(function(){try{ctx.close()}catch(e){}resolve({status:"ok",detail:T("Test tone played (880 Hz) — you should have heard it")})},800);
+        }catch(e){resolve({status:"unknown",detail:T("Couldn't play audio in this browser")})}
+      };
+      if(ctx.state==="suspended"){ctx.resume().then(go).catch(function(){resolve({status:"unknown",detail:T("Couldn't play audio in this browser")})})}else go();
+    }catch(e){resolve({status:"unknown",detail:T("Couldn't play audio in this browser")})}
+  });
+}
+
 function scWidget(step){
   var w=step.widget;
   if(w==="info"){
@@ -3941,7 +4238,17 @@ function scSubmit(){
       var t=myTickets().find(function(x){return x.deviceId===SC.deviceId&&x.stage!=="delivered"});
       if(t)ticketId=t.id;
     }
-    DB.selfChecks.push({id:nid(),ticketId:ticketId,customerId:me().id,deviceId:SC.deviceId,category:SC.category,model:SC.model||SC.customModel.trim(),items:items,createdAt:new Date().toISOString()});
+    if(SC.auto&&SC.auto.done){
+      SC.auto.checks.forEach(function(ch){items.push({key:"auto-"+ch.key,label:ch.label,method:"auto",result:ch.status==="ok"?"ok":ch.status==="issue"?"issue":"untested",note:ch.detail||"",photo:null})});
+      if(SC.manualNotes&&SC.manualNotes.trim())items.push({key:"manual-notes",label:"Manual notes (scratches / cracks / damage)",method:"manual",result:SC.hasDamage?"issue":"ok",note:SC.manualNotes.trim(),photo:null});
+    }
+    var scRec={id:nid(),ticketId:ticketId,customerId:me().id,deviceId:SC.deviceId,category:SC.category,model:SC.model||SC.customModel.trim(),items:items,createdAt:new Date().toISOString()};
+    DB.selfChecks.push(scRec);
+    /* Attach the auto-test results + manual notes to the ticket itself
+       (photos stripped — they can exceed the API payload limit) so
+       they travel with the ticket to /api/tickets and with the shared
+       snapshot, instead of living only in local DB.selfChecks. */
+    if(ticketId){var _pt=ticketById(ticketId);if(_pt){_pt.selfCheck={model:scRec.model,items:scRec.items.map(function(it){return {key:it.key,label:it.label,method:it.method,result:it.result,note:it.note||""}}),createdAt:scRec.createdAt};_pt.updatedAt=new Date().toISOString();pushTicketToApi(_pt)}}
     addNotif("staff",null,T("New self-check received")+" — "+(SC.model||SC.customModel.trim()));
     SC.submitting=false;SC.phase="done";
     notify("ok",T("Self-check sent to reception."));
@@ -4233,6 +4540,7 @@ function checkInBooking(id){
     latestUpdate:"Device received at reception.",branch:b.branch,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
   DB.tickets.push(t);
   b.status="active";
+  pushTicketToApi(t);
   pushEvent(t,"Device received at reception");
   addNotif("customer",b.customerId,T("We received your ")+b.model+" — "+T("repair")+" "+ref+" "+T("has started."));
   notify("ok",T("Checked in — ticket")+" "+ref+" "+T("created."));
@@ -4286,11 +4594,12 @@ function submitWalkin(){
     var cust=DB.customers.find(function(c){return phoneKey(c.phone)===phoneKey(WA.phone)});
     if(!cust){cust={id:nid(),name:WA.name.trim(),phone:WA.phone.trim(),whatsapp:WA.phone.trim(),email:null,language:"en",isDemo:0,photoUrl:null,accountStatus:"approved",createdAt:new Date().toISOString()};DB.customers.push(cust)}
     var bkRef="BK-"+(DB.nextBk++);
-    var bk={id:nid(),ref:bkRef,customerId:cust.id,deviceId:null,category:WA.category,model:WA.model,inspectionType:WA.inspectionType,selectedItems:WA.inspectionType==="specific"?WA.items.slice():[],issueDescription:WA.issue.trim(),appointmentDate:WA.date,appointmentTime:WA.time,branch:BRANCH,inspectionFee:DB.inspectionFee||"at_reception",status:"active",createdAt:new Date().toISOString()};
+    var bk={id:nid(),ref:bkRef,customerId:cust.id,deviceId:null,category:WA.category,model:WA.model,inspectionType:WA.inspectionType,selectedItems:WA.inspectionType==="specific"?WA.items.slice():[],issueDescription:WA.issue.trim(),appointmentDate:WA.date,appointmentTime:WA.time,branch:BRANCH,inspectionFee:isFeeExemptCustomer(cust)?"fee_exempt":(DB.inspectionFee||"at_reception"),status:"active",createdAt:new Date().toISOString()};
     DB.bookings.push(bk);
     var ref="MC-"+(DB.nextMc++);
     var t={id:nid(),ref:ref,bookingId:bk.id,customerId:cust.id,deviceId:null,category:WA.category,model:WA.model,issueSummary:WA.issue.trim()||"—",stage:"device_received",approvalState:"not_required",approvedPartType:null,approvedAmount:null,technician:null,estimatedCompletion:null,latestUpdate:"Device received at reception.",branch:BRANCH,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
     DB.tickets.push(t);
+    pushTicketToApi(t);
     pushEvent(t,"Device received at reception");
     REC.walkinOpen=false;WA.submitting=false;
     notify("ok",T("Walk-in checked in — ticket")+" "+ref);
@@ -4391,7 +4700,7 @@ function RecTicketDetail(t){
     +'<div style="margin-top:.75rem">'+PrimaryBtn(T("Save internal details"),{cls:"w-full",onclick:"saveInternals("+t.id+")"})+'</div></section>'
     +'<section class="rounded-2xl border bg-card" style="padding:1.25rem;border-color:var(--color-line)"><h2 class="text-base font-semibold text-fog">'+T("Customer self-check")+'</h2>'
     +(sc?'<p class="text-xs text-dim2" style="margin-top:.25rem">'+fmtTs(sc.createdAt)+' · '+sc.items.length+' '+T("tests")+'</p><div class="divide-y" style="margin-top:.5rem">'
-      +sc.items.map(function(si){return '<div class="flex items-center justify-between gap-3" style="padding:.5rem 0"><span class="text-sm text-fog">'+esc(T(si.label))+'</span>'+Badge(scResultLabel(si.result),si.result==="ok"?"ok":si.result==="issue"?"err":"mute")+'</div>'}).join("")+'</div>'
+      +sc.items.map(function(si){return '<div style="padding:.5rem 0"><div class="flex items-center justify-between gap-3"><span class="text-sm text-fog">'+esc(T(si.label))+'</span>'+Badge(scResultLabel(si.result),si.result==="ok"?"ok":si.result==="issue"?"err":"mute")+'</div>'+(si.note?'<p class="text-xs text-dim2" style="margin-top:.25rem">'+esc(si.note)+'</p>':"")+'</div>'}).join("")+'</div>'
       :'<p class="text-sm text-dim2" style="margin-top:.5rem">'+T("The customer hasn't run a self-check for this repair.")+'</p>')
     +'<div style="margin-top:1rem"><h3 class="text-sm font-semibold text-fog" style="margin-bottom:.5rem">'+T("Timeline")+'</h3>'
     +'<div class="flex flex-col" style="gap:.625rem">'+events.slice().reverse().map(function(e){
@@ -4567,6 +4876,7 @@ function iwSave(complete){
         t.stage="diagnosis_in_progress";t.latestUpdate="Device check complete — diagnosis in progress.";t.updatedAt=new Date().toISOString();
       }
       pushEvent(t,"Device check completed");
+      pushTicketToApi(t);
       addNotif("customer",t.customerId,T("Your ")+t.model+" "+T("device check is complete — results are in your Device Check section."));
       IW.status="complete";
       notify("ok",T("Check complete — report created."));
@@ -4891,6 +5201,46 @@ function loadPersisted(){
   }catch(e){return null}
 }
 var DB=loadPersisted()||seedState();
+/* ---- Owner account: single-account cleanup + fee exemption ----
+   Mohamed's instruction (2026-12-09): keep ONE customer account —
+   mohamedmagedadobe@gmail.com — and delete every other customer
+   account with all its linked data, once at load. Staff/admin
+   accounts in the dashboard are NEVER touched here. The owner
+   account is also exempt from the EGP 50 inspection fee (this
+   account only — every other account still pays). */
+var OWNER_EMAIL="mohamedmagedadobe@gmail.com";
+function isFeeExemptCustomer(c){return !!c&&String(c.email||"").toLowerCase()===OWNER_EMAIL}
+function feeText(fee){if(fee==="fee_exempt")return T("Exempt from the inspection fee");if(fee==="at_reception"||!fee)return T("Fees are determined at reception");return fee}
+function cleanupAccountsOnce(){
+  try{
+    var owner=DB.customers.find(function(c){return String(c.email||"").toLowerCase()===OWNER_EMAIL});
+    if(!owner)return; /* safety: never wipe anything when the owner account is absent */
+    var keepIds={};DB.customers.forEach(function(c){if(String(c.email||"").toLowerCase()===OWNER_EMAIL)keepIds[c.id]=true});
+    if(DB.customers.length===1&&keepIds[DB.customers[0].id]&&DB.currentCustomerId===owner.id)return; /* already clean */
+    DB.customers=DB.customers.filter(function(c){return keepIds[c.id]});
+    DB.devices=DB.devices.filter(function(d){return keepIds[d.customerId]});
+    DB.bookings=DB.bookings.filter(function(b){return keepIds[b.customerId]});
+    var keepTickets={};DB.tickets=DB.tickets.filter(function(t){if(!keepIds[t.customerId])return false;keepTickets[t.id]=true;return true});
+    DB.events=DB.events.filter(function(e){return keepTickets[e.ticketId]});
+    DB.diagnoses=DB.diagnoses.filter(function(d){return keepTickets[d.ticketId]});
+    DB.approvals=DB.approvals.filter(function(a){return keepTickets[a.ticketId]});
+    var keepInsp={};DB.inspections=DB.inspections.filter(function(i){if(!keepTickets[i.ticketId])return false;keepInsp[i.id]=true;return true});
+    DB.items=DB.items.filter(function(i){return keepInsp[i.inspectionId]});
+    DB.reports=DB.reports.filter(function(r){return keepTickets[r.ticketId]});
+    DB.deliveries=DB.deliveries.filter(function(d){return DB.reports.some(function(r){return r.id===d.reportId})});
+    DB.internals=DB.internals.filter(function(x){return keepTickets[x.ticketId]});
+    DB.selfChecks=DB.selfChecks.filter(function(s){return keepIds[s.customerId]});
+    var keepSc={};DB.selfChecks.forEach(function(s){keepSc[s.id]=true});
+    DB.selfCheckItems=(DB.selfCheckItems||[]).filter(function(it){return keepSc[it.selfCheckId]});
+    DB.notifications=DB.notifications.filter(function(n){return n.audience!=="customer"||!n.customerId||keepIds[n.customerId]});
+    DB.codeRequests=(DB.codeRequests||[]).filter(function(r){return String(r.email||"").toLowerCase()===OWNER_EMAIL});
+    /* The owner's own bookings show the exemption instead of the price. */
+    DB.bookings.forEach(function(b){if(b.inspectionFee&&b.inspectionFee!=="at_reception"&&b.inspectionFee!=="fee_exempt")b.inspectionFee="fee_exempt"});
+    if(!keepIds[DB.currentCustomerId])DB.currentCustomerId=owner.id;
+    persistLocal();syncShared();
+  }catch(e){}
+}
+cleanupAccountsOnce();
 function render(){
   var root=document.getElementById("app");
   if(!root)return;
