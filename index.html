@@ -651,6 +651,19 @@ var AR = {
   "Sound detected — mic is live": "الصوت اتسمع — المايك شغال",
   "Battery info isn't available in this browser.": "معلومات البطارية مش متاحة في المتصفح ده.",
   "Storage info isn't available in this browser.": "معلومات التخزين مش متاحة في المتصفح ده.",
+  "Browser storage estimate": "مساحة المتصفح التقديرية",
+  "Grant storage access": "منح الوصول للتخزين",
+  "Choose the disk to measure its used space": "اختار القرص عشان نقيس المساحة المستخدمة فيه",
+  "Measuring storage…": "بيقيس التخزين…",
+  "Measured in the folder you picked": "اتقاست في المجلد اللي اخترته",
+  "used": "مستخدمة",
+  "files": "ملف",
+  "partial scan": "فحص جزئي",
+  "Total disk size isn't available from the browser": "المساحة الكلية للقرص مش متاحة من المتصفح",
+  "Storage access not granted — pick the disk to measure it": "متمنحش الوصول للتخزين — اختار القرص عشان نقيسه",
+  "Couldn't read the folder you picked": "مقدرش يقرأ المجلد اللي اخترته",
+  "This browser doesn't support file system access": "المتصفح ده مش بيدعم الوصول لنظام الملفات",
+  "Loud test tone played — you should have heard it clearly": "نغمة اختبار عالية اتشغلت — المفروض تكون سمعتها بوضوح",
   "Couldn't measure the connection": "مش قادر يقيس الاتصال",
   "Offline": "مفيش اتصال",
   "Online": "متصل",
@@ -3946,8 +3959,11 @@ function scStartSteps(){SC.phase="steps";SC.stepIdx=0;SC.results={};render();win
    Honest limits: the browser cannot read battery health % or cycle
    count, cannot confirm you actually heard the tone, and cannot see
    dead pixels by itself — the full deep diagnostics (cycles, health,
-   temperature, RAM, storage) live in the native app
-   (system_profiler / ioreg). */
+   temperature, RAM) live in the native app (system_profiler / ioreg).
+   Storage: the browser estimate is NOT the disk size; the real used
+   space is measured by walking a folder the user picks (File System
+   Access), and the true total/free disk size still needs the native
+   app (FileManager). */
 function autoCheckDef(key){return {key:key,label:key,status:"pending",detail:""}}
 function scStartAuto(){
   SC.phase="autotest";
@@ -3970,6 +3986,7 @@ function autoRowHtml(c){
   h+='</span><span class="flex flex-col items-end" style="gap:.375rem">'+autoDotHtml(c);
   if(c.status==="unknown")h+=GhostBtn(T("Retry"),{onclick:"retryAutoCheck('"+c.key+"')"});
   if(c.key==="speaker"&&c.status==="ok")h+=GhostBtn(T("I didn't hear it"),{onclick:"autoMarkIssue('speaker','tone')"});
+  if(c.key==="storage"&&c.status==="unknown"&&window.showDirectoryPicker)h+=GhostBtn(T("Grant storage access"),{onclick:"grantStorageAccess()"});
   if(c.status==="ok"&&c.key!=="speaker")h+=GhostBtn(T("Report a problem"),{onclick:"autoMarkIssue('"+c.key+"','manual')"});
   h+='</span></div>';
   return h;
@@ -4050,14 +4067,75 @@ function autoBatteryCheck(){
     return {status:"ok",detail:Math.round(b.level*100)+"% · "+(b.charging?T("Charging"):T("Not charging"))};
   }).catch(function(){return {status:"unknown",detail:T("Battery info isn't available in this browser.")}});
 }
+/* Storage, honest version: navigator.storage.estimate() returns the
+   BROWSER's origin quota — NOT the device disk size. On Mohamed's Mac it
+   showed "10.0 GB free / 10 GB", which is misleading. So the auto check
+   reports the estimate labelled as an estimate (yellow) and offers a real
+   measurement: the app asks for File System Access (the user picks the
+   disk/folder) and walks it to measure the used space it can actually see.
+   If the total disk size still can't be determined after access, it stays
+   yellow and says exactly what was measured and what wasn't. */
+function fmtGB1(bytes){return (bytes/1073741824).toFixed(1)}
 function autoStorageCheck(){
   if(!navigator.storage||!navigator.storage.estimate)return Promise.resolve({status:"unknown",detail:T("Storage info isn't available in this browser.")});
   return navigator.storage.estimate().then(function(est){
     if(!est.quota)return {status:"unknown",detail:T("Storage info isn't available in this browser.")};
     var free=((est.quota-(est.usage||0))/1073741824).toFixed(1);
-    var total=(est.quota/1073741824).toFixed(0);
-    return {status:"ok",detail:free+" GB "+T("free")+" / "+total+" GB"};
+    if(SC&&SC.auto)SC.auto.storageEstimate={freeGB:free,usedGB:((est.usage||0)/1073741824).toFixed(1)};
+    return {status:"unknown",detail:T("Browser storage estimate")+": "+free+" GB "+T("free")+" · "+T("Grant storage access")+" — "+T("Choose the disk to measure its used space")};
   }).catch(function(){return {status:"unknown",detail:T("Storage info isn't available in this browser.")}});
+}
+/* Walk a user-picked directory and sum real file sizes. Bounded so a
+   whole-disk walk can't hang the app: max 5000 files / 12 seconds, then
+   it reports a partial scan. Returns {bytes, files, partial, name}. */
+function measureDirUsage(root){
+  var total=0,files=0,partial=false;var t0=Date.now();
+  var MAX_FILES=5000,MAX_MS=12000;
+  function walk(dir){
+    if(files>=MAX_FILES||Date.now()-t0>MAX_MS){partial=true;return Promise.resolve()}
+    var it;
+    try{it=dir.values()}catch(e){return Promise.resolve()}
+    var next=function(){
+      if(files>=MAX_FILES||Date.now()-t0>MAX_MS){partial=true;return Promise.resolve()}
+      return it.next().then(function(r){
+        if(r.done)return;
+        var e=r.value;
+        if(e.kind==="file"){
+          return e.getFile().then(function(f){total+=f.size;files++}).catch(function(){}).then(next);
+        }
+        if(e.kind==="directory"){return walk(e).then(next)}
+        return next();
+      }).catch(function(){return});
+    };
+    return next();
+  }
+  return walk(root).then(function(){return {bytes:total,files:files,partial:partial,name:root.name||""}});
+}
+/* File System Access flow (user gesture): the user picks the disk/folder,
+   we measure what we can actually see and show the real numbers. The
+   total disk size is NOT exposed by any browser API, so after access the
+   row stays yellow and says exactly what was measured vs what is missing.
+   Works from the auto-test row and from the manual storage widget. */
+function grantStorageAccess(){
+  if(!window.showDirectoryPicker){
+    var c0=SC.auto&&SC.auto.checks?SC.auto.checks.find(function(x){return x.key==="storage"}):null;
+    if(c0){c0.status="unknown";c0.detail=T("This browser doesn't support file system access");render()}
+    return;
+  }
+  var c=SC.auto&&SC.auto.checks?SC.auto.checks.find(function(x){return x.key==="storage"}):null;
+  if(c){c.status="pending";c.detail=T("Measuring storage…");render()}
+  window.showDirectoryPicker({mode:"read"}).then(function(dir){
+    return measureDirUsage(dir);
+  }).then(function(m){
+    SC.storageMeasured=m;
+    var det=T("Measured in the folder you picked")+": "+fmtGB1(m.bytes)+" GB "+T("used")+" · "+m.files+" "+T("files")+(m.partial?" · "+T("partial scan"):"")+" · "+T("Total disk size isn't available from the browser");
+    if(c){c.status="unknown";c.detail=det}
+    render();
+  }).catch(function(err){
+    var det=(err&&err.name==="AbortError")?T("Storage access not granted — pick the disk to measure it"):T("Couldn't read the folder you picked");
+    if(c){c.status="unknown";c.detail=det}
+    render();
+  });
 }
 function autoNetworkCheck(){
   if(!navigator.onLine)return Promise.resolve({status:"issue",detail:T("Offline")});
@@ -4095,34 +4173,84 @@ function analyzeCameraFrames(a,b,w,h){
   motion=mi?motion/mi:0;
   return {brightness:Math.round(bright),sharpness:sharpScore,motion:Math.round(motion*10)/10};
 }
+/* Camera: the old code sampled frames a fixed 1200 ms after getUserMedia
+   resolved — on a cold camera start the first frames are still black, so
+   a working camera measured "brightness 0, no motion" (yellow) even though
+   the live preview was showing the picture. Fixed: wait until the video is
+   REALLY playing (readyState + videoWidth, polled), warm up, then sample 3
+   frames over ~2 s and judge the best pair. If brightness is still 0 while
+   the track is live, retry once before giving up. Preview and analysis read
+   from the same stream on the same video element. */
 function autoCameraCheck(){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)return Promise.resolve({status:"unknown",detail:T("Camera isn't available on this device.")});
   return navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280}}}).then(function(s){
     SC.auto.streams.push(s);
-    var v=document.getElementById("auto-cam");
-    if(v)v.srcObject=s;
+    /* Prefer the visible preview element; the hidden one only exists in the
+       manual view (runManualAuto). Both get the same stream. */
+    var v=document.getElementById("auto-cam")||document.getElementById("auto-cam-bg");
+    if(v){
+      v.srcObject=s;
+      /* Start playback explicitly — don't rely on the autoplay attribute:
+         on a cold camera start the video may otherwise never advance past
+         readyState 0 and every sampled frame stays black. */
+      try{var pp=v.play();if(pp&&pp.catch)pp.catch(function(){})}catch(e){}
+    }
+    var track=s.getVideoTracks()[0];
     return new Promise(function(resolve){
-      var done=false;
+      var done=false,retried=false;
       var finish=function(r){if(done)return;done=true;resolve(r)};
-      setTimeout(function(){
-        try{
-          if(!v||!v.videoWidth){finish({status:"unknown",detail:T("Couldn't determine")});return}
-          var cv=document.createElement("canvas");cv.width=160;cv.height=90;var cx=cv.getContext("2d");
-          cx.drawImage(v,0,0,160,90);var a=cx.getImageData(0,0,160,90).data;
-          setTimeout(function(){
-            try{
-              cx.drawImage(v,0,0,160,90);var b=cx.getImageData(0,0,160,90).data;
-              var an=analyzeCameraFrames(a,b,160,90);
-              var det=v.videoWidth+"×"+v.videoHeight;
-              var det2=T("Brightness")+" "+an.brightness+" · "+T("Sharpness")+" "+an.sharpness+" · "+(an.motion>3?T("Motion detected"):T("No motion"))+" · "+det;
-              if(an.brightness<20)finish({status:"unknown",detail:T("Too dark to judge — add light and retry")+" · "+det2});
-              else if(an.motion<=3)finish({status:"unknown",detail:T("No movement — move in front of the camera and retry")+" · "+det2});
-              else if(an.sharpness<10)finish({status:"unknown",detail:T("Picture is too blurry to judge")+" · "+det2});
-              else finish({status:"ok",detail:T("Detection passed")+" · "+det2});
-            }catch(e){finish({status:"ok",detail:T("Live preview is working")})}
-          },900);
-        }catch(e){finish({status:"unknown",detail:T("Couldn't determine")})}
-      },1200);
+      var grab=function(){
+        var cv=document.createElement("canvas");cv.width=160;cv.height=90;var cx=cv.getContext("2d");
+        cx.drawImage(v,0,0,160,90);return cx.getImageData(0,0,160,90).data;
+      };
+      var judge=function(frames){
+        var best=null;
+        for(var j=1;j<frames.length;j++){
+          var an=analyzeCameraFrames(frames[j-1],frames[j],160,90);
+          if(!best||an.brightness>best.brightness||(an.brightness===best.brightness&&an.motion>best.motion))best=an;
+        }
+        if(!best)return {status:"unknown",detail:T("Couldn't determine")};
+        var det=v.videoWidth+"×"+v.videoHeight;
+        var det2=T("Brightness")+" "+best.brightness+" · "+T("Sharpness")+" "+best.sharpness+" · "+(best.motion>3?T("Motion detected"):T("No motion"))+" · "+det;
+        if(best.brightness<20)return {status:"unknown",detail:T("Too dark to judge — add light and retry")+" · "+det2,retryable:true};
+        if(best.motion<=3)return {status:"unknown",detail:T("No movement — move in front of the camera and retry")+" · "+det2};
+        if(best.sharpness<10)return {status:"unknown",detail:T("Picture is too blurry to judge")+" · "+det2};
+        return {status:"ok",detail:T("Detection passed")+" · "+det2};
+      };
+      var sample=function(){
+        if(done)return;
+        var frames=[];
+        var take=function(i){
+          if(done)return;
+          try{frames.push(grab())}catch(e){finish({status:"unknown",detail:T("Couldn't determine")});return}
+          if(i<2){setTimeout(function(){take(i+1)},1000);return}
+          try{
+            var r=judge(frames);
+            /* Black frames on a cold start: the track is live but the sensor
+               hasn't delivered a real frame yet — sample again once. */
+            if(r.retryable&&!retried&&track&&track.readyState==="live"){
+              retried=true;
+              setTimeout(function(){if(!done)sample()},1500);
+              return;
+            }
+            delete r.retryable;
+            finish(r);
+          }catch(e){finish({status:"ok",detail:T("Live preview is working")})}
+        };
+        take(0);
+      };
+      var waitPlaying=function(deadline){
+        if(done)return;
+        if(v&&v.readyState>=2&&v.videoWidth>0){
+          try{var p=v.play();if(p&&p.catch)p.catch(function(){})}catch(e){}
+          setTimeout(sample,800);
+          return;
+        }
+        if(Date.now()>deadline){finish({status:"unknown",detail:T("Couldn't determine")});return}
+        setTimeout(function(){waitPlaying(deadline)},150);
+      };
+      waitPlaying(Date.now()+4000);
+      setTimeout(function(){if(!done)finish({status:"unknown",detail:T("Couldn't determine")})},16000);
     });
   }).catch(function(err){
     if(err&&err.name==="NotFoundError")return {status:"issue",detail:T("No camera found")};
@@ -4160,23 +4288,41 @@ function autoMicCheck(){
     return {status:"unknown",detail:T("Microphone isn't available on this device.")};
   });
 }
-function autoSpeakerCheck(){
+/* LOUD test tone: the old 880 Hz beep at gain 0.18 for 0.7 s was too quiet
+   to hear. This plays 3 clear beeps (880 Hz) at full browser gain (1.0) over
+   ~1.6 s so the person actually hears it while testing. The "I didn't hear
+   it" button still flips the result to "not working". */
+function playLoudTone(){
   return new Promise(function(resolve){
     try{
       var Ctx=window.AudioContext||window.webkitAudioContext;
-      if(!Ctx){resolve({status:"unknown",detail:T("Couldn't play audio in this browser")});return}
+      if(!Ctx){resolve(false);return}
       var ctx=new Ctx();
       var go=function(){
         try{
           var o=ctx.createOscillator();var g=ctx.createGain();
           o.frequency.value=880;o.type="sine";
-          g.gain.setValueAtTime(.18,ctx.currentTime);g.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+.7);
-          o.connect(g);g.connect(ctx.destination);o.start();o.stop(ctx.currentTime+.7);
-          setTimeout(function(){try{ctx.close()}catch(e){}resolve({status:"ok",detail:T("Test tone played (880 Hz) — you should have heard it")})},800);
-        }catch(e){resolve({status:"unknown",detail:T("Couldn't play audio in this browser")})}
+          o.connect(g);g.connect(ctx.destination);
+          var t0=ctx.currentTime+0.05;
+          for(var i=0;i<3;i++){
+            var t=t0+i*0.55;
+            g.gain.setValueAtTime(0.001,t);
+            g.gain.linearRampToValueAtTime(1.0,t+0.02);
+            g.gain.setValueAtTime(1.0,t+0.38);
+            g.gain.exponentialRampToValueAtTime(0.001,t+0.45);
+          }
+          o.start(t0);o.stop(t0+3*0.55);
+          setTimeout(function(){try{ctx.close()}catch(e){}resolve(true)},1900);
+        }catch(e){resolve(false)}
       };
-      if(ctx.state==="suspended"){ctx.resume().then(go).catch(function(){resolve({status:"unknown",detail:T("Couldn't play audio in this browser")})})}else go();
-    }catch(e){resolve({status:"unknown",detail:T("Couldn't play audio in this browser")})}
+      if(ctx.state==="suspended"){ctx.resume().then(go).catch(function(){resolve(false)})}else go();
+    }catch(e){resolve(false)}
+  });
+}
+function autoSpeakerCheck(){
+  return playLoudTone().then(function(played){
+    if(played)return {status:"ok",detail:T("Loud test tone played — you should have heard it clearly")};
+    return {status:"unknown",detail:T("Couldn't play audio in this browser")};
   });
 }
 
@@ -4193,7 +4339,8 @@ function scWidget(step){
     return '<div class="rounded-2xl border bg-card text-center" style="padding:1.5rem 1rem;border-color:var(--color-line)"><span class="text-brand" style="display:inline-flex">'+ic("battery","",1.8)+'</span><p id="sc-battery" class="text-sm text-dim2" style="margin-top:.5rem">'+T("Reading battery…")+'</p></div>';
   }
   if(w==="storage"){
-    return '<div class="rounded-2xl border bg-card text-center" style="padding:1.5rem 1rem;border-color:var(--color-line)"><span class="text-brand" style="display:inline-flex">'+ic("hardDrive","",1.8)+'</span><p id="sc-storage" class="text-sm text-dim2" style="margin-top:.5rem">'+T("Reading storage…")+'</p></div>';
+    return '<div class="rounded-2xl border bg-card text-center" style="padding:1.5rem 1rem;border-color:var(--color-line)"><span class="text-brand" style="display:inline-flex">'+ic("hardDrive","",1.8)+'</span><p id="sc-storage" class="text-sm text-dim2" style="margin-top:.5rem">'+T("Reading storage…")+'</p>'
+      +(window.showDirectoryPicker?'<div style="margin-top:.75rem">'+GhostBtn(T("Grant storage access"),{onclick:"grantStorageAccess()"})+'</div>':"")+'</div>';
   }
   if(w==="touch"){
     var cells="";var filled=0;
@@ -4238,12 +4385,7 @@ function scWidget(step){
 }
 function scTouchCell(i){if(!SCW.touch[i]){SCW.touch[i]=true;render()}}
 function scPlayTone(){
-  try{
-    var Ctx=window.AudioContext||window.webkitAudioContext;if(!Ctx)return;
-    var ctx=new Ctx();var o=ctx.createOscillator();var g=ctx.createGain();
-    o.frequency.value=880;o.type="sine";g.gain.setValueAtTime(.18,ctx.currentTime);g.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+.7);
-    o.connect(g);g.connect(ctx.destination);o.start();o.stop(ctx.currentTime+.7);
-  }catch(e){}
+  try{playLoudTone()}catch(e){}
 }
 function scVibrate(){
   var el=document.getElementById("sc-vib-msg");
@@ -4366,7 +4508,10 @@ function initSelfCheckFx(){
   if(step.widget==="storage"){
     var el2=document.getElementById("sc-storage");
     if(el2){
-      if(navigator.storage&&navigator.storage.estimate){navigator.storage.estimate().then(function(est){var e3=document.getElementById("sc-storage");if(e3&&est.quota)e3.textContent=((est.usage||0)/1073741824).toFixed(1)+" GB "+T("used")+" / "+(est.quota/1073741824).toFixed(0)+" GB"}).catch(function(){})}
+      /* Real measurement (File System Access) wins; otherwise the browser
+         estimate — labelled as an estimate, never as the device disk size. */
+      if(SC.storageMeasured){var mm=SC.storageMeasured;el2.textContent=T("Measured in the folder you picked")+": "+fmtGB1(mm.bytes)+" GB "+T("used")+" · "+mm.files+" "+T("files")+(mm.partial?" · "+T("partial scan"):"")+" · "+T("Total disk size isn't available from the browser")}
+      else if(navigator.storage&&navigator.storage.estimate){navigator.storage.estimate().then(function(est){var e3=document.getElementById("sc-storage");if(e3&&est.quota)e3.textContent=T("Browser storage estimate")+": "+((est.quota-(est.usage||0))/1073741824).toFixed(1)+" GB "+T("free")}).catch(function(){})}
       else el2.textContent=T("Storage info isn't available in this browser.");
     }
   }
@@ -5475,7 +5620,7 @@ function scManualGrid(){
         +'<span class="flex items-center justify-between"><span class="text-brand" style="display:flex">'+ic(stepTileIcon(s),"")+'</span><span style="width:10px;height:10px;border-radius:999px;background:'+dot+';display:inline-block"></span></span>'
         +'<span class="block text-xs font-semibold text-fog" style="margin-top:.5rem">'+esc(T(s.label))+'</span></button>';
     }).join("")+'</div>'
-    +'<video id="auto-cam" autoplay playsinline muted style="display:none"></video>'
+    +'<video id="auto-cam-bg" autoplay playsinline muted style="display:none"></video>'
     +'<div class="flex gap-2" style="margin-top:1.5rem">'
     +GhostBtn(T("Back to Home"),{cls:"flex-1",onclick:"scExit()"})
     +PrimaryBtn(T("Review results"),{cls:"flex-1",onclick:"SC.phase='summary';render();window.scrollTo(0,0)"})+'</div></div>';
