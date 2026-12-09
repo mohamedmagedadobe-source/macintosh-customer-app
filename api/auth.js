@@ -45,15 +45,21 @@
 //                       Google's tokeninfo endpoint; only an EXISTING
 //                       server account can sign in this way (a new
 //                       account still needs OTP registration).
-//   POST migrate        {email,name,phone} — one-time automatic
-//                       migration of a legacy LOCAL account (the app
-//                       never stored its password, so the server
+//   POST migrate        {accounts:[{email,name,phone}, ...]} or a single
+//                       {email,name,phone} — one-time automatic
+//                       migration of legacy LOCAL accounts (the app
+//                       never stored their passwords, so a migrated
 //                       account starts with password_set=0 and the
-//                       first login sets the password). Creates the
-//                       account ONLY if the email does not exist yet
-//                       and returns a session token only for the
-//                       account it just created — never for an
-//                       existing account. Set env MIGRATION_ENABLED=0
+//                       first login sets the password). Each account
+//                       is upserted on its own (INSERT OR IGNORE, so
+//                       parallel migrations can never crash on a
+//                       UNIQUE constraint) and answered per account:
+//                       {email, status:"migrated"|"exists"|"failed",
+//                       reason?, token?, account?}. A session token
+//                       is returned only for an account this request
+//                       just created — never for an existing one.
+//                       Repeating the same request is safe
+//                       (idempotent). Set env MIGRATION_ENABLED=0
 //                       in Vercel to close this endpoint once the
 //                       legacy accounts have migrated.
 //
@@ -558,46 +564,133 @@ export default async function handler(req, res) {
     }
 
     // ---- POST ?action=migrate (legacy local accounts) ----
+    // One request may carry a batch {accounts:[...]} (what the app
+    // sends on boot) or a single legacy account {email,name,phone}
+    // (old clients). Every account is processed ON ITS OWN inside
+    // its own try/catch and answered per account — one existing or
+    // failed account can never fail the whole request, and repeating
+    // the same request is safe (idempotent).
+    //
+    // The upsert is a single atomic INSERT OR IGNORE: the old
+    // check-then-insert (findAccount, then INSERT) raced when boot
+    // migration and a sign-in migration ran in parallel for the same
+    // email — both found nothing, both inserted, and the second one
+    // crashed the whole request with UNIQUE constraint failed. Now
+    // the second insert is simply ignored and reported as "exists".
     if (action === "migrate") {
       if (process.env.MIGRATION_ENABLED === "0") {
         return sendJson(res, 403, { ok: false, error: "migration_disabled" });
       }
-      const email = cleanStr(body.email, 200).trim().toLowerCase();
-      const name = cleanStr(body.name, 200).trim();
-      const phone = cleanStr(body.phone, 50).trim();
-      if (!isValidEmail(email) || name.length < 2) {
-        return sendJson(res, 400, { ok: false, error: "invalid_input" });
+      const isBatch =
+        Array.isArray(body.accounts) && body.accounts.length > 0;
+      const list = isBatch
+        ? body.accounts
+        : [{ email: body.email, name: body.name, phone: body.phone }];
+      if (!isBatch) {
+        const email = cleanStr(body.email, 200).trim().toLowerCase();
+        const name = cleanStr(body.name, 200).trim();
+        if (!isValidEmail(email) || name.length < 2) {
+          return sendJson(res, 400, { ok: false, error: "invalid_input" });
+        }
       }
-      const existing = await findAccount(client, email);
-      if (existing) {
-        return sendJson(res, 200, {
-          ok: true,
-          exists: true,
-          account: publicAccount(existing),
-        });
+      const results = [];
+      for (const item of list) {
+        const email = cleanStr(item && item.email, 200)
+          .trim()
+          .toLowerCase();
+        const name = cleanStr(item && item.name, 200).trim();
+        const phone = cleanStr(item && item.phone, 50).trim();
+        if (!isValidEmail(email) || name.length < 2) {
+          results.push({
+            email: email || "",
+            status: "failed",
+            reason: "invalid_input",
+          });
+          continue;
+        }
+        try {
+          // A deleted account stays deleted: migration must not bring
+          // it back (the owner re-registers via OTP if they want it again).
+          const tomb = await client.execute({
+            sql: "SELECT email FROM deleted_accounts WHERE email = ? LIMIT 1",
+            args: [email],
+          });
+          if (tomb.rows.length) {
+            results.push({
+              email,
+              status: "failed",
+              reason: "account_deleted",
+            });
+            continue;
+          }
+          const now = new Date().toISOString();
+          const inserted = await client.execute({
+            sql: "INSERT OR IGNORE INTO accounts (email, name, phone, password_hash, provider, password_set, created_at) VALUES (?, ?, ?, NULL, 'email', 0, ?)",
+            args: [email, name, phone, now],
+          });
+          const account = await findAccount(client, email);
+          if (!account) {
+            results.push({
+              email,
+              status: "failed",
+              reason: "migrate_failed",
+            });
+            continue;
+          }
+          if (inserted.rowsAffected === 1) {
+            // Newly created only: a session token is issued for the
+            // account this request just created — never for one that
+            // already existed (so nobody can steal a session for an
+            // account that is not theirs).
+            const token = await createSession(client, email);
+            results.push({
+              email,
+              status: "migrated",
+              token,
+              account: publicAccount(account),
+            });
+          } else {
+            results.push({
+              email,
+              status: "exists",
+              account: publicAccount(account),
+            });
+          }
+        } catch (err) {
+          console.error("[auth] migrate failed for", email, err?.message);
+          results.push({
+            email,
+            status: "failed",
+            reason: "migrate_failed",
+          });
+        }
       }
-      // A deleted account stays deleted: migration must not bring it
-      // back (the owner re-registers via OTP if they want it again).
-      const tomb = await client.execute({
-        sql: "SELECT email FROM deleted_accounts WHERE email = ? LIMIT 1",
-        args: [email],
-      });
-      if (tomb.rows.length) {
-        return sendJson(res, 410, { ok: false, error: "account_deleted" });
+      const out = { ok: true, results };
+      // Backwards-compatible single-account shape (old clients):
+      if (!isBatch) {
+        const r0 = results[0];
+        if (r0.status === "migrated") {
+          out.migrated = true;
+          out.token = r0.token;
+          out.account = r0.account;
+        } else if (r0.status === "exists") {
+          out.exists = true;
+          out.account = r0.account;
+        } else if (r0.reason === "account_deleted") {
+          return sendJson(res, 410, {
+            ok: false,
+            error: "account_deleted",
+            results,
+          });
+        } else {
+          return sendJson(res, 502, {
+            ok: false,
+            error: "migrate_failed",
+            results,
+          });
+        }
       }
-      const now = new Date().toISOString();
-      await client.execute({
-        sql: "INSERT INTO accounts (email, name, phone, password_hash, provider, password_set, created_at) VALUES (?, ?, ?, NULL, 'email', 0, ?)",
-        args: [email, name, phone, now],
-      });
-      const account = await findAccount(client, email);
-      const token = await createSession(client, email);
-      return sendJson(res, 200, {
-        ok: true,
-        migrated: true,
-        token,
-        account: publicAccount(account),
-      });
+      return sendJson(res, 200, out);
     }
 
     return sendJson(res, 400, { ok: false, error: "unknown_action" });
