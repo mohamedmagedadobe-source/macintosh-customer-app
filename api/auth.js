@@ -40,6 +40,11 @@
 //   POST reset-password {email,newPassword,verifiedToken}
 //                       — verifiedToken purpose "recover"; all
 //                       sessions for the email are revoked.
+//   POST change-password {token,currentPassword,newPassword}
+//                       — signed-in password change: the session
+//                       token proves who you are, the current
+//                       password must match. Other sessions for the
+//                       email are revoked; the current one stays.
 //   POST social         {email,name,idToken} — Google sign-in.
 //                       The Google ID token is verified against
 //                       Google's tokeninfo endpoint; only an EXISTING
@@ -525,6 +530,49 @@ export default async function handler(req, res) {
       await client.execute({
         sql: "DELETE FROM sessions WHERE email = ?",
         args: [email],
+      });
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // ---- POST ?action=change-password (signed-in, from Privacy) ----
+    if (action === "change-password") {
+      const token = String(body.token || bearerToken(req) || "");
+      const currentPassword = String(body.currentPassword || "");
+      const newPassword = String(body.newPassword || "");
+      if (!token || !currentPassword || !passwordStrong(newPassword)) {
+        return sendJson(res, 400, { ok: false, error: "invalid_input" });
+      }
+      const session = await findSession(client, token);
+      if (!session) {
+        return sendJson(res, 401, { ok: false, error: "unauthorized" });
+      }
+      if (new Date(session.expires_at).getTime() < Date.now()) {
+        await client.execute({
+          sql: "DELETE FROM sessions WHERE token = ?",
+          args: [token],
+        });
+        return sendJson(res, 401, { ok: false, error: "expired" });
+      }
+      const account = await findAccount(client, session.email);
+      if (!account) {
+        return sendJson(res, 410, { ok: false, error: "account_deleted" });
+      }
+      if (!account.password_hash) {
+        // Google account with no password set — it has nothing to
+        // verify against; the owner resets via the OTP flow instead.
+        return sendJson(res, 400, { ok: false, error: "no_password" });
+      }
+      if (!verifyPassword(currentPassword, account.password_hash)) {
+        return sendJson(res, 401, { ok: false, error: "wrong_password" });
+      }
+      await client.execute({
+        sql: "UPDATE accounts SET password_hash = ?, password_set = 1 WHERE email = ?",
+        args: [hashPassword(newPassword), session.email],
+      });
+      // Revoke every OTHER session; the one making this call stays valid.
+      await client.execute({
+        sql: "DELETE FROM sessions WHERE email = ? AND token != ?",
+        args: [session.email, token],
       });
       return sendJson(res, 200, { ok: true });
     }
