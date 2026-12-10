@@ -5850,10 +5850,10 @@ function reportAssessment(){
   var steps=scSteps();var issues=[],unknowns=[],oks=0;
   steps.forEach(function(s,i){
     if(s.kind==="na")return;
-    var e=scEffectiveResult(i,s);if(!e)return;
+    var e=scEffectiveResult(i,s)||{result:"untested"};
     if(e.result==="issue")issues.push(T(s.label));
     else if(e.result==="ok")oks++;
-    else if(e.result==="unknown")unknowns.push(T(s.label));
+    else if(e.result==="unknown"||e.result==="untested")unknowns.push(T(s.label));
   });
   var out=[];
   if(issues.length===0&&unknowns.length===0)out.push("الجهاز تمام — كل الاختبارات اللي اتعملت عدّت من غير أي مشكلة، ومفيش حاجة محتاجة تتصلح دلوقتي.");
