@@ -673,6 +673,18 @@ var AR = {
   "Automatic checks complete": "الفحص الأوتوماتيك خلص",
   "The app tests the camera, mic, speakers, screen, battery, storage and network by itself — allow the permissions it asks for so it can check them.": "الأبلكيشن بيختبر الكاميرا والمايك والسماعات والشاشة والبطارية والتخزين والشبكة بنفسه — وافق على الأذونات اللي بيطلبها عشان يقدر يفحصها.",
   "Start automatic test": "ابدأ الفحص الأوتوماتيك",
+  "Detected automatically": "اتعرف عليه أوتوماتيك",
+  "Macintosh wants to check your battery percentage — open Settings → Battery and look at the percentage.": "ماكنتوش عايز يشوف نسبة البطارية — افتح الإعدادات ← البطارية وشوف النسبة.",
+  "Battery percentage confirmed in Settings — the browser can't read it": "النسبة اتأكدت من الإعدادات — المتصفح مش بيقرا البطارية",
+  "Battery check skipped — percentage isn't readable from the browser": "تخطّينا فحص البطارية — النسبة مش بتتقرا من المتصفح",
+  "I checked the percentage — battery is fine": "شفت النسبة — البطارية تمام",
+  "Macintosh will ask for Bluetooth permission now": "ماكنتوش هيطلب إذن البلوتوث دلوقتي",
+  "Allow Bluetooth": "اسمح للبلوتوث",
+  "Macintosh wants to turn on Bluetooth — turn it on from Settings or Control Center, then try connecting earbuds or a device you own.": "ماكنتوش عايز يشغّل البلوتوث — شغّله من الإعدادات أو مركز التحكم، وبعدين جرّب توصّل سماعة أو جهاز عندك.",
+  "Bluetooth is on — it works": "البلوتوث شغال — اتصل",
+  "It doesn't work": "مش شغال",
+  "Macintosh assistant's opinion": "رأي مساعد ماكنتوش",
+  "Ask the assistant about the report": "اسأل المساعد عن التقرير",
   "Re-run all": "إعادة الفحص كله",
   "Live preview — the picture is moving": "معاينة حية — الصورة بتتحرك",
   "Live preview is working": "المعاينة الحية شغالة",
@@ -2352,11 +2364,15 @@ function purgeLocalCustomer(cid){
    env vars) the call fails silently and local sync still works. */
 function ticketApiPayload(t){
   var c=custById(t.customerId)||{};var d=t.deviceId?devById(t.deviceId):null;
+  var b=t.bookingId?bookingById(t.bookingId):null;
   return {ref:t.ref,customerId:t.customerId,customerName:c.name||t.guestName||"",customerEmail:c.email||"",customerPhone:c.phone||"",
     deviceId:t.deviceId||null,model:t.model||(d&&d.model)||"",category:t.category||"",
     serialNumber:t.serialNumber||(d&&d.serialNumber)||"",stage:t.stage||"",
     issue:t.issueDescription||t.issueSummary||"",technician:t.technician||t.assignedTechnician||"",
-    bookingRef:(function(){var b=t.bookingId?bookingById(t.bookingId):null;return b?b.ref:""})(),
+    bookingRef:b?b.ref:"",
+    appointmentDate:b?b.appointmentDate||"":"",
+    appointmentTime:b?b.appointmentTime||"":"",
+    assessment:t.assessment||"",
     inspectionType:t.inspectionType||"",
     selfCheck:t.selfCheck||null,
     latestUpdate:t.latestUpdate||"",createdAt:t.createdAt||"",updatedAt:t.updatedAt||new Date().toISOString()};
@@ -3502,6 +3518,7 @@ function ProfileTab(){
   h+='<div style="margin-top:1.75rem">'+sectTitle(T("Appearance"))
     +'<div class="divide-y rounded-2xl border bg-card" style="padding:0 1rem;border-color:var(--color-line)">'
     +'<div class="flex items-center justify-between" style="padding:.875rem 0"><span class="flex items-center gap-3 text-sm text-fog"><span class="text-dim2" style="display:flex">'+ic("sun","")+'</span>'+T("Appearance")+'</span>'+ThemeToggle()+'</div>'
+    +'<div class="flex items-center justify-between" style="padding:.875rem 0"><span class="flex items-center gap-3 text-sm text-fog"><span class="text-dim2" style="display:flex">'+ic("globe","")+'</span>'+T("Language")+'</span>'+LangToggle()+'</div>'
     +'</div></div>';
   /* contact + reception */
   h+='<a href="https://wa.me/201020200516?text='+encodeURIComponent("مرحباً ماكنتوش، أحتاج دعم لجهازي")+'" target="_blank" rel="noreferrer" class="flex w-full items-center justify-between rounded-2xl border bg-card transition" style="margin-top:1.75rem;padding:1rem;border-color:var(--color-line);text-decoration:none">'
@@ -3852,6 +3869,35 @@ function bfRefreshNav(){/* nav buttons re-evaluated on next render; enable conti
   var btns=document.querySelectorAll("main .btn-p");
   btns.forEach(function(b){if(b.textContent.indexOf(T("Continue"))>-1||b.textContent.indexOf(T("Confirm Booking"))>-1)b.disabled=!bfValid()});
 }
+/* Booking -> API posting (Round 3): every booking also creates a ticket
+   and POSTs it to /api/tickets through the same path self-check tickets
+   use, so it lands in Turso and shows in the dashboard Appointments.
+   The booking ticket carries stage 'booking_confirmed', the BK ref, and
+   the appointment date/time — the dashboard derives the booking from it.
+   Posted refs are remembered in localStorage so a backfill never posts
+   the same booking twice. */
+function postedBookingRefs(){
+  try{return JSON.parse(localStorage.getItem("mc-bookings-posted")||"[]")}catch(e){return []}
+}
+function markBookingPosted(ref){
+  try{var a=postedBookingRefs();if(a.indexOf(ref)===-1){a.push(ref);localStorage.setItem("mc-bookings-posted",JSON.stringify(a))}}catch(e){}
+}
+function postBookingTicket(bk){
+  if(!bk||!bk.ref)return;
+  if(postedBookingRefs().indexOf(bk.ref)!==-1)return;
+  var dev=bk.deviceId?devById(bk.deviceId):null;
+  var t={id:nid(),ref:"MC-"+(DB.nextMc++),bookingId:bk.id,customerId:bk.customerId,deviceId:bk.deviceId||null,category:bk.category,model:bk.model,modelYear:(dev&&dev.modelYear)||null,serialNumber:(dev&&dev.serialNumber)||"—",stage:"booking_confirmed",issueDescription:(bk.inspectionType==="full"?"فحص شامل":"فحص محدد")+(bk.issueDescription?": "+bk.issueDescription:""),inspectionType:bk.inspectionType||"",selfCheck:{model:bk.model,items:[],createdAt:bk.createdAt},latestUpdate:"Booking created from the customer app",createdAt:bk.createdAt||new Date().toISOString()};
+  DB.tickets.push(t);saveAll();
+  pushTicketToApi(t);
+  markBookingPosted(bk.ref);
+}
+function backfillBookingTickets(){
+  var m=null;try{m=me()}catch(e){}
+  if(!m)return;
+  (DB.bookings||[]).forEach(function(bk){
+    if((bk.status==="upcoming"||bk.status==="active")&&bk.customerId===m.id)postBookingTicket(bk);
+  });
+}
 function submitBooking(){
   if(BF.submitting)return;
   BF.submitting=true;render();
@@ -3870,6 +3916,7 @@ function submitBooking(){
       selectedItems:BF.inspectionType==="specific"?BF.items.slice():[],issueDescription:BF.issue.trim(),appointmentDate:BF.date,appointmentTime:BF.time,
       branch:BRANCH,inspectionFee:isFeeExemptCustomer(m)?"fee_exempt":(DB.inspectionFee||"at_reception"),status:"upcoming",createdAt:new Date().toISOString()};
     DB.bookings.push(bk);
+    postBookingTicket(bk);
     addNotif({audience:"staff",customerId:null,bookingId:bk.id,text:T("New booking")+" "+ref+" — "+bk.model+" · "+fmtDate(BF.date)+" "+BF.time});
     BF.submitting=false;BF.doneRef=ref;BF.doneBookingId=bk.id;
     notify("ok",T("Booking confirmed")+" · "+ref);
@@ -3973,7 +4020,7 @@ function DeviceCheckView(t,scOverride){
       +sc.items.map(function(si){
         return '<div style="padding:.5rem 0"><div class="flex items-center justify-between gap-3"><span class="text-sm text-fog">'+esc(T(si.label))+'</span>'+Badge(si.result==="ok"?T("Works fine"):si.result==="issue"?T("There's a problem"):si.result==="na"?T("Not applicable"):T("Couldn't test"),si.result==="ok"?"ok":si.result==="issue"?"err":"mute")+'</div>'
         +(si.method?'<p class="text-xs text-mute" style="margin-top:.25rem">'+esc(T("Checked with"))+': '+esc(T(si.method))+'</p>':"")
-        +(si.note?'<p class="text-xs text-dim2" style="margin-top:.25rem">'+esc(si.note)+'</p>':"")+'</div>';
+        +(si.note?'<p class="text-xs text-dim2" style="margin-top:.25rem">'+esc(si.note)+'</p>':"")+(si.photo?'<img src="'+si.photo+'" alt="" style="width:100%;max-width:320px;border-radius:12px;margin-top:.5rem">':"")+'</div>';
       }).join("")+'</div></div>';
   } else {
     h+='<div class="rounded-2xl border bg-card" style="padding:1rem;border-color:var(--color-line)"><p class="text-sm font-medium text-fog">'+T("Check your device yourself")+'</p>'
@@ -4731,7 +4778,7 @@ var SCW={touch:{},displayIdx:0,stream:null,micStream:null,raf:0,typed:"",camFaci
 function isGuestCheck(){return SES.guestCheck===true}
 function startGuestCheck(){
   var det=detectThisDevice();
-  SC={phase:"permissions",ticketId:null,deviceId:null,category:det.category||"iPhone",model:det.modelGuess||"",modelYear:det.yearGuess||null,customModel:"",sameModel:!!det.modelGuess,stepIdx:0,results:{},perms:{camera:"unknown",microphone:"unknown",battery:"unknown",storage:"unknown"},permBusy:false,submitting:false,auto:null,manualNotes:"",hasDamage:false,guest:true,deviceInfo:{serial:"",cycles:"",guestEmail:""},emailState:"idle",emailSent:false};
+  SC={phase:"permissions",ticketId:null,deviceId:null,category:det.category||"iPhone",model:det.modelGuess||"",modelYear:det.yearGuess||null,customModel:"",sameModel:!!det.modelGuess,stepIdx:0,results:{},perms:{camera:"unknown",microphone:"unknown",battery:"unknown",storage:"unknown"},permBusy:false,submitting:false,auto:null,manualNotes:"",hasDamage:false,guest:true,deviceInfo:{guestEmail:""},emailState:"idle",emailSent:false};
   SCW={touch:{},displayIdx:0,stream:null,micStream:null,raf:0,typed:"",camFacing:"user",camSides:{front:false,rear:false},chargeMsg:"",chargeTimer:null,motionOn:false};
   SES.guestCheck=true;CUST.view={name:"selfcheck"};render();window.scrollTo(0,0);
 }
@@ -4742,10 +4789,7 @@ function startSelfCheck(ticketId){
   var det=null;
   if(!t){det=resolveThisDevice();if(det.deviceId)dev=devById(det.deviceId);}
   SC={phase:"permissions",ticketId:ticketId||null,deviceId:dev?dev.id:null,category:dev?dev.category:(t?t.category:(det&&det.category?det.category:"iPhone")),model:dev?dev.model:(t?t.model:""),modelYear:(det&&det.yearGuess)||(t&&t.modelYear)||null,
-    customModel:"",sameModel:true,stepIdx:0,results:{},perms:{camera:"unknown",microphone:"unknown",battery:"unknown",storage:"unknown"},permBusy:false,submitting:false,auto:null,manualNotes:"",hasDamage:false,deviceInfo:{serial:"",cycles:"",guestEmail:""},emailState:"idle",emailSent:false};
-  if(dev&&dev.serialNumber&&dev.serialNumber!=="—")SC.deviceInfo.serial=dev.serialNumber;
-  if(dev&&dev.chargeCycles)SC.deviceInfo.cycles=String(dev.chargeCycles).replace(/[^\d]/g,"");
-  if(!SC.deviceInfo.serial&&t&&t.serialNumber&&t.serialNumber!=="—")SC.deviceInfo.serial=t.serialNumber;
+    customModel:"",sameModel:true,stepIdx:0,results:{},perms:{camera:"unknown",microphone:"unknown",battery:"unknown",storage:"unknown"},permBusy:false,submitting:false,auto:null,manualNotes:"",hasDamage:false,deviceInfo:{guestEmail:""},emailState:"idle",emailSent:false};
   SCW={touch:{},displayIdx:0,stream:null,micStream:null,raf:0,typed:"",camFacing:"user",camSides:{front:false,rear:false},chargeMsg:"",chargeTimer:null,motionOn:false};
   CUST.view={name:"selfcheck"};render();window.scrollTo(0,0);
 }
@@ -4879,16 +4923,20 @@ function autoStatusMeta(c){
 function autoDotHtml(c){var m=autoStatusMeta(c);return '<span id="auto-dot-'+c.key+'" style="display:inline-flex;align-items:center;gap:.375rem;white-space:nowrap"><span style="width:12px;height:12px;border-radius:999px;background:'+m.col+';display:inline-block"></span><span class="text-xs" style="color:'+m.col+';font-weight:600">'+m.lbl+'</span></span>'}
 function autoRowHtml(c){
   var h='<div id="auto-row-'+c.key+'" class="flex items-start justify-between gap-3" style="padding:.875rem 0;border-bottom:1px solid var(--color-line)"><span class="min-w-0 flex-1"><span class="block text-sm font-semibold text-fog">'+esc(T(c.label))+' <span class="text-xs text-mute">· '+T("Automatic")+'</span></span>'
-    +'<span id="auto-detail-'+c.key+'" class="block text-xs text-dim2" style="margin-top:.125rem">'+esc(c.detail||(c.status==="pending"?T("Testing…"):""))+'</span>';
+    +'<span id="auto-detail-'+c.key+'" class="block text-xs text-dim2" style="margin-top:.125rem">'+esc(c.detail||(c.status==="pending"?T("Testing…"):""))+'</span>'
+    +(c.photo?'<img src="'+c.photo+'" alt="" style="width:100%;max-width:320px;border-radius:12px;margin-top:.5rem">':"");
   if((c.key==="camera_front"||c.key==="camera_rear")&&SC.auto&&SC.auto.running)h+='<video id="auto-cam" autoplay playsinline muted style="width:100%;height:180px;object-fit:cover;border-radius:12px;background:#000;margin-top:.5rem"></video>';
   if(c.key==="mic"&&SC.auto&&SC.auto.running)h+='<div style="margin-top:.5rem;height:12px;border-radius:999px;background:var(--color-elev);overflow:hidden"><div id="auto-mic-bar" style="height:100%;width:0%;background:var(--color-brand)"></div></div><p class="text-xs text-dim2" style="margin-top:.375rem">'+T("Testing the mic by itself — the app plays a tone and listens for it")+'</p>';
   if(c.key==="screen")h+='<div class="flex" style="gap:.25rem;margin-top:.5rem">'+["#ff3b30","#34c759","#0a84ff","#ffffff","#000000"].map(function(col){return '<span style="flex:1;height:34px;border-radius:8px;border:1px solid var(--color-line);background:'+col+'"></span>'}).join("")+'</div><p class="text-xs text-dim2" style="margin-top:.375rem">'+T("Check the panels with your eyes for dead pixels or lines.")+'</p>';
-  /* Guided Bluetooth: the check waits for the person — turn Bluetooth on
-     first (Web Bluetooth), or confirm a manual connection (Safari /
-     iPhone, no Web Bluetooth). The buttons resolve the check; Skip
-     resolves it as "couldn't determine" so the test never stalls. */
-  if(c.guided==="bt_prompt")h+='<div class="flex gap-2" style="margin-top:.5rem;flex-wrap:wrap">'+PrimaryBtn(T("Bluetooth is on — check now"),{onclick:"btCheckNow()"})+GhostBtn(T("Skip this check"),{onclick:"btSkip()"})+'</div>';
-  if(c.guided==="bt_manual")h+='<div class="flex gap-2" style="margin-top:.5rem;flex-wrap:wrap">'+PrimaryBtn(T("It worked — connected"),{onclick:"btManualResult(true)"})+GhostBtn(T("It didn't work"),{onclick:"btManualResult(false)"})+GhostBtn(T("Skip this check"),{onclick:"btSkip()"})+'</div>';
+  /* Bluetooth — the APP asks: on Mac/Chrome the app requests Bluetooth
+     permission itself (native device picker); on Safari / iPhone there is
+     no Web Bluetooth at all, so the app asks in its own prompt and the
+     person confirms a connection they made. The buttons resolve the
+     check; Skip resolves it as "couldn't determine" so the test never
+     stalls. */
+  if(c.guided==="bt_ask")h+='<div class="flex gap-2" style="margin-top:.5rem;flex-wrap:wrap">'+PrimaryBtn(T("Allow Bluetooth"),{onclick:"btAskAllow()"})+GhostBtn(T("Skip this check"),{onclick:"btSkip()"})+'</div>';
+  if(c.guided==="bt_manual")h+='<div class="flex gap-2" style="margin-top:.5rem;flex-wrap:wrap">'+PrimaryBtn(T("Bluetooth is on — it works"),{onclick:"btManualResult(true)"})+GhostBtn(T("It doesn't work"),{onclick:"btManualResult(false)"})+GhostBtn(T("Skip this check"),{onclick:"btSkip()"})+'</div>';
+  if(c.guided==="battery_ask")h+='<div class="flex gap-2" style="margin-top:.5rem;flex-wrap:wrap">'+PrimaryBtn(T("I checked the percentage — battery is fine"),{onclick:"battConfirm()"})+GhostBtn(T("Skip this check"),{onclick:"battSkip()"})+'</div>';
   h+='</span><span class="flex flex-col items-end" style="gap:.375rem">'+autoDotHtml(c);
   if(c.status==="unknown"||c.status==="issue")h+=GhostBtn(T("Retry"),{onclick:"retryAutoCheck('"+c.key+"')"});
   if(c.key==="speaker"&&c.status==="ok")h+=GhostBtn(T("I didn't hear it"),{onclick:"autoMarkIssue('speaker','tone')"});
@@ -4934,17 +4982,14 @@ function scSetModelYear(v){
   if(d){d.modelYear=y;saveAll()}
   render();
 }
-/* Device info card (restored comment):
-   One card, shown on the automatic-test screen AND on the end screen:
-   device type (auto-detected), live battery % + charging (Battery API,
-   refreshed every 5 s while the card is visible), charge cycles
-   (MANUAL — the browser cannot read them, never invented), serial
-   number (MANUAL — no browser API reads it, Apple blocks it; typed
-   from Settings, pre-filled from the saved device when known),
-   Bluetooth availability, Wi-Fi and network (navigator.connection).
-   Inputs only write into SC.deviceInfo — they never re-render, so
-   typing never loses focus. Serial/cycles are saved with the device
-   (scSaveSerial / scSaveCycles) and travel in the report/email. */
+/* Device info card — ALL AUTOMATIC, nothing manual (Round 3):
+   the device picture sits next to the device name (product photo per
+   category, embedded as base64); the model name comes from the
+   registered/detected device — never typed. Serial number and charge
+   cycles are GONE from this card: no browser can read them, and the
+   native app reads them for real. Battery / Bluetooth / Wi-Fi / network
+   are live automatic rows, refreshed every 5 s while the card is
+   visible. */
 function diConnText(){
   var conn={};try{conn=navigator.connection||{}}catch(e){}
   var parts=[];
@@ -4961,39 +5006,24 @@ function diBatteryText(){
 function diRow(label,inner){
   return '<div class="kv-row"><dt>'+esc(label)+'</dt><dd>'+inner+'</dd></div>';
 }
+var DEVICE_IMGS={"iPhone":"data:image/jpeg;base64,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","MacBook":"data:image/jpeg;base64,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","iPad":"data:image/jpeg;base64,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","iMac":"data:image/jpeg;base64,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"};
+function deviceImgFor(category,model){
+  return DEVICE_IMGS[category||""]||null;
+}
 function deviceInfoCardHtml(){
-  var di=SC.deviceInfo||(SC.deviceInfo={serial:"",cycles:"",guestEmail:""});
-  /* Pre-fill serial / cycles from the saved device record (they may
-     have come from the native app, reception or an earlier entry) or
-     from the ticket — the browser itself can't read either value. */
+  var di=SC.deviceInfo||(SC.deviceInfo={guestEmail:""});
   var devRec=SC.deviceId?devById(SC.deviceId):null;
-  if(!di.serial&&devRec&&devRec.serialNumber&&devRec.serialNumber!=="—")di.serial=devRec.serialNumber;
-  if(!di.serial&&SC.ticketId){var _tk=ticketById(SC.ticketId);if(_tk&&_tk.serialNumber&&_tk.serialNumber!=="—")di.serial=_tk.serialNumber}
-  if(!di.cycles&&devRec&&devRec.chargeCycles)di.cycles=String(devRec.chargeCycles).replace(/[^\d]/g,"");
-  /* Pre-fill cycles from the guided battery step when the card is empty. */
-  if(!di.cycles){
-    var bi=scSteps().findIndex(function(s){return s.key==="battery"});
-    var bv=bi>=0&&SC.results[bi]&&SC.results[bi].values?SC.results[bi].values.cycles:"";
-    if(bv)di.cycles=String(bv).replace(/[^\d]/g,"");
-  }
   var model=SC.model||SC.customModel||"";
   var yr=deviceModelYear(devRec)||SC.modelYear||null;
-  var cycAvail=cyclesAvailability(SC.category,model);
-  var cyclesRow=cycAvail==="unavailable"
-    ?diRow(T("Charge cycles"),esc(T("Not available on this model")))
-    +'<p class="text-xs text-mute" style="margin-top:-.375rem">'+esc(T("This model doesn't show a cycle count in Settings"))+'</p>'
-    :'<div class="kv-row"><dt>'+esc(T("Charge cycles"))+' <span class="text-xs text-mute">· '+esc(T("Manual"))+'</span></dt><dd><input aria-label="'+esc(T("Charge cycles"))+'" class="inp" dir="ltr" style="text-align:start;padding:.375rem .625rem" inputmode="numeric" placeholder="e.g. 412" value="'+attr(di.cycles||"")+'" oninput="scSetCycles(this.value)" onchange="scSaveCycles()" /></dd></div>'
-    +'<p class="text-xs text-mute" style="margin-top:-.375rem">'+esc(T("Enter the charge cycle count from your device settings — iPhone/iPad: Settings → Battery → Battery Health; Mac: System Information → Power. Leave blank if your device doesn't show it."))+'</p>';
+  var img=deviceImgFor(SC.category,model);
   var h='<div class="rounded-2xl border bg-card" style="margin-top:1rem;padding:1rem;border-color:var(--color-line)">'
     +'<p class="text-sm font-semibold text-fog">'+esc(T("Device info"))+'</p>'
+    +'<div class="flex items-center gap-3" style="margin-top:.75rem">'
+    +(img?'<img src="'+img+'" alt="" style="width:64px;height:64px;object-fit:cover;border-radius:12px;border:1px solid var(--color-line)">'
+        :'<span class="flex items-center justify-center rounded-xl bg-elev text-dim2 shrink-0" style="width:64px;height:64px">'+CategoryIcon(SC.category)+'</span>')
+    +'<span class="min-w-0 flex-1"><span class="block text-sm font-semibold text-fog">'+esc(modelDisplayName(model||T("Unknown device"),yr))+'</span><span class="block text-xs text-dim2">'+esc(T("Detected automatically"))+'</span></span></div>'
     +'<dl style="display:flex;flex-direction:column;gap:.75rem;font-size:14px;margin-top:.75rem">'
-    +diRow(T("Device"),esc(modelDisplayName(model||T("Unknown device"),yr)))
-    +(devRec&&!yr?'<div class="kv-row"><dt>'+esc(T("Model year"))+'</dt><dd><select aria-label="'+esc(T("Model year"))+'" class="inp" style="padding:.375rem .625rem" onchange="scSetModelYear(this.value)"><option value="">'+esc(T("Select a year"))+'</option>'+MODEL_YEARS.map(function(y){return '<option value="'+y+'">'+y+'</option>'}).join("")+'</select></dd></div>'
-    +'<p class="text-xs text-mute" style="margin-top:-.375rem">'+esc(T("Choose the model year"))+' — '+esc(T("Pick it once — it's saved with this device."))+'</p>':"")
     +diRow(T("Battery"),'<span id="di-battery">'+esc(diBatteryText())+'</span>')
-    +cyclesRow
-    +'<div class="kv-row"><dt>'+esc(T("Serial number"))+' <span class="text-xs text-mute">· '+esc(T("Manual"))+'</span></dt><dd><span class="flex gap-2" style="gap:.5rem"><input id="di-serial" aria-label="'+esc(T("Serial number"))+'" class="inp" dir="ltr" style="text-align:start;padding:.375rem .625rem;flex:1;min-width:0" placeholder="e.g. C02X…" value="'+attr(di.serial||"")+'" oninput="scSetSerial(this.value)" onchange="scSaveSerial()" /><button type="button" class="btn-g" style="padding:.375rem .75rem;white-space:nowrap" onclick="scPasteSerial()">'+esc(T("Paste"))+'</button><button id="di-copy" type="button" class="btn-g" style="padding:.375rem .75rem;white-space:nowrap" onclick="scCopySerial()">'+esc(T("Copy"))+'</button></span></dd></div>'
-    +'<p class="text-xs text-mute" style="margin-top:-.375rem">'+esc(T("Find it on iPhone/iPad in Settings → General → About, or on Mac in the Apple menu → About This Mac — copy it from there."))+'</p>'
     +diRow(T("Bluetooth"),'<span id="di-bt">'+esc(T("Reading…"))+'</span>')
     +diRow(T("Wi-Fi"),'<span id="di-wifi">'+esc(navigator.onLine?diConnText()||T("Online"):T("Offline"))+'</span>')
     +diRow(T("Network"),'<span id="di-net">'+esc(navigator.onLine?T("Online")+(diConnText()?" · "+diConnText():""):T("Offline"))+'</span>')
@@ -5007,13 +5037,15 @@ var DI_TIMER=null;
 function refreshDeviceInfoLive(){
   var el=document.getElementById("di-battery");
   if(el){
-    if(navigator.getBattery){navigator.getBattery().then(function(b){var e=document.getElementById("di-battery");if(e)e.textContent=Math.round(b.level*100)+"% · "+(b.charging?T("Charging"):T("Not charging"))}).catch(function(){var e=document.getElementById("di-battery");if(e)e.textContent=T("Battery info isn't available in this browser.")})}
+    var _bc=SC.auto&&SC.auto.checks?SC.auto.checks.find(function(x){return x.key==="battery"}):null;
+    if(_bc&&_bc.detail)el.textContent=_bc.detail;
+    else if(navigator.getBattery){navigator.getBattery().then(function(b){var e=document.getElementById("di-battery");if(e)e.textContent=Math.round(b.level*100)+"% · "+(b.charging?T("Charging"):T("Not charging"))}).catch(function(){var e=document.getElementById("di-battery");if(e)e.textContent=T("Battery info isn't available in this browser.")})}
     else el.textContent=T("Battery info isn't available in this browser.");
   }
   var bt=document.getElementById("di-bt");
   if(bt){
     if(SC.deviceInfo&&SC.deviceInfo.bt){bt.textContent=SC.deviceInfo.bt}
-    else if(navigator.bluetooth&&navigator.bluetooth.getAvailability){navigator.bluetooth.getAvailability().then(function(av){if(!SC.deviceInfo)SC.deviceInfo={serial:"",cycles:"",guestEmail:""};SC.deviceInfo.bt=av?T("Bluetooth is available"):T("Bluetooth is off or unavailable");var e=document.getElementById("di-bt");if(e)e.textContent=SC.deviceInfo.bt}).catch(function(){var e=document.getElementById("di-bt");if(e)e.textContent=T("Bluetooth check isn't available in this browser")})}
+    else if(navigator.bluetooth&&navigator.bluetooth.getAvailability){navigator.bluetooth.getAvailability().then(function(av){if(!SC.deviceInfo)SC.deviceInfo={guestEmail:""};SC.deviceInfo.bt=av?T("Bluetooth is available"):T("Bluetooth is off or unavailable");var e=document.getElementById("di-bt");if(e)e.textContent=SC.deviceInfo.bt}).catch(function(){var e=document.getElementById("di-bt");if(e)e.textContent=T("Bluetooth check isn't available in this browser")})}
     else bt.textContent=T("Bluetooth check isn't available in this browser");
   }
   var wf=document.getElementById("di-wifi");if(wf)wf.textContent=navigator.onLine?diConnText()||T("Online"):T("Offline");
@@ -5022,46 +5054,6 @@ function refreshDeviceInfoLive(){
 function diLiveTick(){
   if(!SC||(SC.phase!=="autotest"&&SC.phase!=="done")){if(DI_TIMER){clearInterval(DI_TIMER);DI_TIMER=null}return}
   refreshDeviceInfoLive();
-}
-function scSetSerial(v){
-  if(!SC.deviceInfo)SC.deviceInfo={serial:"",cycles:"",guestEmail:""};
-  SC.deviceInfo.serial=String(v||"").toUpperCase().replace(/\s+/g,"");
-}
-function scSaveSerial(){
-  scSetSerial(SC.deviceInfo?SC.deviceInfo.serial:"");
-  if(!SC.deviceId||!SC.deviceInfo.serial)return;
-  var d=devById(SC.deviceId);
-  if(d&&d.serialNumber!==SC.deviceInfo.serial){d.serialNumber=SC.deviceInfo.serial;saveAll()}
-}
-function scSetCycles(v){
-  if(!SC.deviceInfo)SC.deviceInfo={serial:"",cycles:"",guestEmail:""};
-  SC.deviceInfo.cycles=String(v||"").replace(/[^\d]/g,"");
-}
-function scSaveCycles(){
-  scSetCycles(SC.deviceInfo?SC.deviceInfo.cycles:"");
-  var bi=scSteps().findIndex(function(s){return s.key==="battery"});
-  if(bi>=0&&SC.deviceInfo.cycles){
-    var cur=SC.results[bi]||{result:null,note:"",photo:null};
-    cur.values=cur.values||{};cur.values.cycles=SC.deviceInfo.cycles;SC.results[bi]=cur;
-  }
-  /* Save the cycles on the device record too, so the next check
-     pre-fills them from the record. */
-  if(SC.deviceId&&SC.deviceInfo.cycles){
-    var d=devById(SC.deviceId);
-    if(d){d.chargeCycles=SC.deviceInfo.cycles;saveAll()}
-  }
-}
-function scPasteSerial(){
-  var inp=document.getElementById("di-serial");
-  var apply=function(txt){if(!txt)return;scSetSerial(txt);if(inp)inp.value=SC.deviceInfo.serial;scSaveSerial()};
-  if(navigator.clipboard&&navigator.clipboard.readText){navigator.clipboard.readText().then(apply).catch(function(){if(inp)inp.focus()})}
-  else if(inp)inp.focus();
-}
-function scCopySerial(){
-  var v=(SC.deviceInfo&&SC.deviceInfo.serial)||"";
-  if(!v)return;
-  var done=function(){var b=document.getElementById("di-copy");if(b){var old=b.textContent;b.textContent=T("Copied");setTimeout(function(){b.textContent=old},1500)}};
-  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(v).then(done).catch(function(){})}
 }
 /* Direct send path (2026-12-09 live-test fix): automatic test -> review
    -> send. The manual checks are an option, never a gate — the review's
@@ -5109,7 +5101,7 @@ function runAutoTest(){
   render();
   var chain=Promise.resolve();
   SC.auto.checks.forEach(function(c){
-    chain=chain.then(function(){return runAutoCheck(c)}).then(function(r){c.status=r.status;c.detail=r.detail;if(r.charging!==undefined)c.charging=r.charging;autoSetRow(c)}).catch(function(){c.status="unknown";c.detail=T("Couldn't determine");autoSetRow(c)});
+    chain=chain.then(function(){return runAutoCheck(c)}).then(function(r){c.status=r.status;c.detail=r.detail;if(r.photo){c.photo=r.photo;SC.auto.camPhoto=SC.auto.camPhoto||{};SC.auto.camPhoto[c.key==="camera_rear"?"environment":"user"]=r.photo}if(r.charging!==undefined)c.charging=r.charging;autoSetRow(c)}).catch(function(){c.status="unknown";c.detail=T("Couldn't determine");autoSetRow(c)});
   });
   chain.then(function(){autoStopStreams();SC.auto.running=false;SC.auto.done=true;render();window.scrollTo(0,0)});
 }
@@ -5123,8 +5115,9 @@ function retryAutoCheck(key){
      honestly again instead of pretending). */
   autoStopStreams();
   if(SC.auto.btPending)SC.auto.btPending=null;
+  if(SC.auto.battPending)SC.auto.battPending=null;
   c.status="pending";c.detail="";c.guided=null;render();
-  runAutoCheck(c).then(function(r){c.status=r.status;c.detail=r.detail;if(r.charging!==undefined)c.charging=r.charging;autoStopStreams();render()}).catch(function(){c.status="unknown";c.detail=T("Couldn't determine");render()});
+  runAutoCheck(c).then(function(r){c.status=r.status;c.detail=r.detail;if(r.photo){c.photo=r.photo;SC.auto.camPhoto=SC.auto.camPhoto||{};SC.auto.camPhoto[c.key==="camera_rear"?"environment":"user"]=r.photo}if(r.charging!==undefined)c.charging=r.charging;autoStopStreams();render()}).catch(function(){c.status="unknown";c.detail=T("Couldn't determine");render()});
 }
 function autoMarkIssue(key,why){
   if(!SC.auto)return;var c=SC.auto.checks.find(function(x){return x.key===key});if(!c)return;
@@ -5135,7 +5128,7 @@ function autoWithTimeout(p,ms){
 }
 function runAutoCheck(c){
   if(c.key==="device")return Promise.resolve(autoDeviceCheck());
-  if(c.key==="battery")return autoWithTimeout(autoBatteryCheck(),8000);
+  if(c.key==="battery")return autoBatteryCheck(); /* no timeout — the guided prompt waits for the person, like Bluetooth */
   if(c.key==="storage")return autoWithTimeout(autoStorageCheck(),8000);
   if(c.key==="network")return autoWithTimeout(autoNetworkCheck(),8000);
   if(c.key==="screen")return Promise.resolve(autoScreenCheck());
@@ -5163,10 +5156,32 @@ function autoDeviceCheck(){
   return {status:"ok",detail:parts.join(" · ")};
 }
 function autoBatteryCheck(){
-  if(!navigator.getBattery)return Promise.resolve({status:"unknown",detail:T("Battery info isn't available in this browser.")});
+  if(!navigator.getBattery){
+    /* iPhone Safari: no Battery API — the app can't read the % and can't
+       request a permission for it (none exists). So the app asks in its
+       own prompt at the battery step; the person confirms the % they see
+       in Settings. Skip stays honest yellow. */
+    return new Promise(function(resolve){
+      var c=SC.auto?SC.auto.checks.find(function(x){return x.key==="battery"}):null;
+      if(SC.auto)SC.auto.battPending={resolve:resolve};
+      if(c){c.guided="battery_ask";c.detail=T("Macintosh wants to check your battery percentage — open Settings → Battery and look at the percentage.");render();}
+    });
+  }
   return navigator.getBattery().then(function(b){
     return {status:"ok",detail:Math.round(b.level*100)+"% · "+(b.charging?T("Charging"):T("Not charging")),charging:!!b.charging};
   }).catch(function(){return {status:"unknown",detail:T("Battery info isn't available in this browser.")}});
+}
+function battConfirm(){
+  var p=SC.auto&&SC.auto.battPending;if(!p)return;
+  var c=SC.auto.checks.find(function(x){return x.key==="battery"});if(c)c.guided=null;
+  SC.auto.battPending=null;render();
+  p.resolve({status:"ok",detail:T("Battery percentage confirmed in Settings — the browser can't read it")});
+}
+function battSkip(){
+  var p=SC.auto&&SC.auto.battPending;if(!p)return;
+  var c=SC.auto.checks.find(function(x){return x.key==="battery"});if(c)c.guided=null;
+  SC.auto.battPending=null;render();
+  p.resolve({status:"unknown",detail:T("Battery check skipped — percentage isn't readable from the browser")});
 }
 /* Storage, honest version: navigator.storage.estimate() returns the
    BROWSER's origin quota — NOT the device disk size. On Mohamed's Mac it
@@ -5318,12 +5333,17 @@ function autoCameraCheck(facing){
         if(!best)return {status:"unknown",detail:T("Couldn't determine")};
         var det=v.videoWidth+"×"+v.videoHeight;
         var det2=T("Brightness")+" "+best.brightness+" · "+T("Sharpness")+" "+best.sharpness+" · "+(best.motion>3?T("Motion detected"):T("No motion"))+" · "+det;
-        if(best.brightness<20)return {status:"unknown",detail:T("Too dark to judge — add light and retry")+" · "+det2,retryable:true};
+        /* Keep a still photo of what the camera saw — it stays in the row
+           and in the report, so the customer (and reception) can see the
+           camera actually worked. Small JPEG so the payload stays light. */
+        var snap=null;
+        try{if(v&&v.videoWidth>0){var _sc=document.createElement("canvas");var _sw=Math.min(480,v.videoWidth);var _sh=Math.max(1,Math.round(_sw*v.videoHeight/v.videoWidth));_sc.width=_sw;_sc.height=_sh;_sc.getContext("2d").drawImage(v,0,0,_sw,_sh);snap=_sc.toDataURL("image/jpeg",0.7)}}catch(e){}
+        if(best.brightness<20)return {status:"unknown",detail:T("Too dark to judge — add light and retry")+" · "+det2,retryable:true,photo:snap};
         /* Motion is info only, NOT a gate: a working camera on a still
            scene (brightness 118, sharpness 45.4 on Mohamed's Mac) must go
            green — nobody has to wave at the camera for the test to pass. */
-        if(best.sharpness<10)return {status:"unknown",detail:T("Picture is too blurry to judge")+" · "+det2};
-        return {status:"ok",detail:T("Detection passed")+" · "+det2};
+        if(best.sharpness<10)return {status:"unknown",detail:T("Picture is too blurry to judge")+" · "+det2,photo:snap};
+        return {status:"ok",detail:T("Detection passed")+" · "+det2,photo:snap};
       };
       var sample=function(){
         if(done)return;
@@ -5386,12 +5406,12 @@ function autoWifiBtCheck(){
   if(!navigator.bluetooth||!navigator.bluetooth.getAvailability){
     return new Promise(function(resolve){
       if(SC.auto)SC.auto.btPending={resolve:resolve,base:base};
-      if(c){c.guided="bt_manual";c.detail=base+" · "+T("Turn Bluetooth on from Settings or Control Center, then try connecting earbuds or a device you own.");render();}
+      if(c){c.guided="bt_manual";c.detail=base+" · "+T("Macintosh wants to turn on Bluetooth — turn it on from Settings or Control Center, then try connecting earbuds or a device you own.");render();}
     });
   }
   return new Promise(function(resolve){
     if(SC.auto)SC.auto.btPending={resolve:resolve,base:base};
-    if(c){c.guided="bt_prompt";c.detail=base+" · "+T("Turn Bluetooth on first — from Settings or Control Center — then tap Check now.");render();}
+    if(c){c.guided="bt_ask";c.detail=base+" · "+T("Macintosh will ask for Bluetooth permission now.");render();}
   });
 }
 /* Resolve the pending guided Bluetooth check (called by the buttons in
@@ -5412,6 +5432,21 @@ function btCheckNow(){
     btResolvePending(av?{status:"ok",detail:base+" · "+T("Bluetooth is available")}:{status:"unknown",detail:base+" · "+T("Bluetooth is off or unavailable")});
   }).catch(function(){
     btResolvePending({status:"unknown",detail:base+" · "+T("Bluetooth check isn't available in this browser")});
+  });
+}
+/* The app asks for Bluetooth permission itself (native picker). If the
+   person picks a device, Bluetooth is on and working; if they cancel,
+   the check honestly can't tell. If the browser blocks the picker
+   (no gesture), fall back to the availability check. */
+function btAskAllow(){
+  var p=SC.auto&&SC.auto.btPending;if(!p)return;
+  var base=p.base;
+  if(!navigator.bluetooth||!navigator.bluetooth.requestDevice){btCheckNow();return}
+  navigator.bluetooth.requestDevice({acceptAllDevices:true}).then(function(dev){
+    btResolvePending({status:"ok",detail:base+" · "+T("Bluetooth is available")+(dev&&dev.name?" · "+dev.name:"")});
+  }).catch(function(err){
+    if(err&&err.name==="NotAllowedError"){btCheckNow();return}
+    btResolvePending({status:"unknown",detail:base+" · "+T("Bluetooth check skipped")});
   });
 }
 function btManualResult(ok){
@@ -5807,6 +5842,32 @@ function scEffectiveResult(idx,step){
   if(a)return {result:a.result,note:a.note,auto:true};
   return null;
 }
+/* The assistant's opinion on the report (Round 3): built ONLY from the
+   actual test results — rule-based, Egyptian Arabic, short. No Gemini
+   call: the opinion must be there even when the chatbot API is down. */
+function reportAssessment(){
+  if(!SC)return "";
+  var steps=scSteps();var issues=[],unknowns=[],oks=0;
+  steps.forEach(function(s,i){
+    if(s.kind==="na")return;
+    var e=scEffectiveResult(i,s);if(!e)return;
+    if(e.result==="issue")issues.push(T(s.label));
+    else if(e.result==="ok")oks++;
+    else if(e.result==="unknown")unknowns.push(T(s.label));
+  });
+  var out=[];
+  if(issues.length===0&&unknowns.length===0)out.push("الجهاز تمام — كل الاختبارات اللي اتعملت عدّت من غير أي مشكلة، ومفيش حاجة محتاجة تتصلح دلوقتي.");
+  else if(issues.length===0)out.push("مفيش حاجة بايظة، بس في "+unknowns.length+" نقطة مقدرناش نتأكد منها من المتصفح ("+unknowns.join("، ")+") — دي محتاجة تتشاف في الفرع أو من التطبيق الأصلي.");
+  else out.push("في "+issues.length+" حاجة محتاجة تتصلح: "+issues.join("، ")+".");
+  if(issues.length&&unknowns.length)out.push("وكمان "+unknowns.length+" نقطة مقدرناش نتأكد منها ("+unknowns.join("، ")+").");
+  out.push(issues.length?"الخطوة الجاية: احجز فحص شامل في الفرع عشان نكشف على "+issues[0]+" ونصلّحها.":"لو حابب تطمّن أكتر، احجز فحص شامل في الفرع.");
+  return out.join(" ");
+}
+function askAssistantAboutReport(){
+  var a=(SC.reportAssessment||reportAssessment()).split("الخطوة الجاية:")[0];
+  if(!AS.open)openAssistant();
+  assistantAsk("ده تقرير فحص جهازي ("+(SC.model||SC.customModel||"")+") — "+a+"إيه رأيك؟");
+}
 function scSummary(){
   var steps=scSteps();
   var issues=steps.filter(function(s,i){var e=scEffectiveResult(i,s);return e&&e.result==="issue"}).length;
@@ -5832,11 +5893,15 @@ function scSubmit(){
   SC.submitting=true;render();
   setTimeout(function(){
     try{
-    scSaveSerial();scSaveCycles();
-    var serialNow=(SC.deviceInfo&&SC.deviceInfo.serial)||"";
+    var serialNow=(SC.deviceId&&devById(SC.deviceId)&&devById(SC.deviceId).serialNumber)||"";
     var steps=scSteps();
     var items=steps.map(function(s,i){var r0=SC.results[i]||{};var eff=scEffectiveResult(i,s)||{result:"untested",note:""};var r={result:eff.result,note:eff.note||r0.note||"",photo:r0.photo||null,values:r0.values};var note=r.note||"";if(r.values){var vs=Object.keys(r.values).filter(function(k){return String(r.values[k]||"").trim()!==""}).map(function(k){var f=(s.fields||[]).find(function(x){return x.key===k});return (f?f.label:k)+": "+r.values[k]});if(vs.length)note=(note?note+" — ":"")+vs.join("; ")}if(eff.auto&&note.indexOf("Battery health")<0&&s.key==="battery")note=(note?note+" · ":"")+T("Battery health % and cycles aren't measurable from the browser");return {key:s.key,label:s.label,method:s.method,result:r.result,note:note,photo:r.photo||null}});
-    items.push({key:"serial",label:"Serial Number",method:"manual",result:serialNow?"ok":"untested",note:serialNow||T("Not entered yet"),photo:null});
+    /* Camera snapshot from the auto test travels on the camera item, so it
+       shows in the in-app report. The assistant's opinion is computed
+       from the real results (rule-based) and travels with the ticket. */
+    var _cp=SC.auto&&SC.auto.camPhoto?(SC.auto.camPhoto.user||SC.auto.camPhoto.environment):null;
+    if(_cp){var _ci=items.find(function(x){return x.key==="camera"});if(_ci)_ci.photo=_cp;}
+    var _assess=reportAssessment();SC.reportAssessment=_assess;
     var ticketId=SC.ticketId;
     if(!ticketId&&SC.deviceId&&!isGuestCheck()){
       var t=myTickets().find(function(x){return x.deviceId===SC.deviceId&&x.stage!=="delivered"});
@@ -5856,7 +5921,7 @@ function scSubmit(){
          so the results travel to /api/tickets and show on the dashboard. */
       var gt={id:nid(),ref:"MC-"+(DB.nextMc++),bookingId:null,customerId:null,deviceId:null,category:scRec.category,model:scRec.model,modelYear:scRec.modelYear||null,serialNumber:serialNow||"—",issueDescription:"Self-check from a guest — no account",inspectionType:"full",stage:"device_received",approvalState:"pending",assignedTechnician:"",latestUpdate:"Self-check received from a guest.",guestName:"Guest",createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
       gt.selfCheck={model:scRec.model,items:scRec.items.map(function(it){return {key:it.key,label:it.label,method:it.method,result:it.result,note:it.note||""}}),createdAt:scRec.createdAt};
-      DB.tickets.push(gt);scRec.ticketId=gt.id;ticketId=gt.id;
+      DB.tickets.push(gt);scRec.ticketId=gt.id;ticketId=gt.id;gt.assessment=_assess;
       pushTicketToApi(gt);
     }
     if(!ticketId&&!isGuestCheck()){
@@ -5866,7 +5931,7 @@ function scSubmit(){
          guest walk-in, but owned by the customer. */
       var nt={id:nid(),ref:"MC-"+(DB.nextMc++),bookingId:null,customerId:me().id,deviceId:SC.deviceId,category:scRec.category,model:scRec.model,modelYear:scRec.modelYear||null,serialNumber:serialNow||(SC.deviceId?(devById(SC.deviceId)||{}).serialNumber:"")||"—",issueDescription:"Self-check results",inspectionType:"full",stage:"device_received",approvalState:"pending",assignedTechnician:"",latestUpdate:"Self-check received.",createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
       nt.selfCheck={model:scRec.model,items:scRec.items.map(function(it){return {key:it.key,label:it.label,method:it.method,result:it.result,note:it.note||""}}),createdAt:scRec.createdAt};
-      DB.tickets.push(nt);scRec.ticketId=nt.id;ticketId=nt.id;
+      DB.tickets.push(nt);scRec.ticketId=nt.id;ticketId=nt.id;nt.assessment=_assess;
       pushTicketToApi(nt);
     }
     SC.lastSelfCheckId=scRec.id;SC.lastSelfCheckTicketId=ticketId||null;
@@ -5874,7 +5939,7 @@ function scSubmit(){
        (photos stripped — they can exceed the API payload limit) so
        they travel with the ticket to /api/tickets and with the shared
        snapshot, instead of living only in local DB.selfChecks. */
-    if(ticketId){var _pt=ticketById(ticketId);if(_pt){_pt.selfCheck={model:scRec.model,items:scRec.items.map(function(it){return {key:it.key,label:it.label,method:it.method,result:it.result,note:it.note||""}}),createdAt:scRec.createdAt};_pt.updatedAt=new Date().toISOString();pushTicketToApi(_pt)}}
+    if(ticketId){var _pt=ticketById(ticketId);if(_pt){_pt.selfCheck={model:scRec.model,items:scRec.items.map(function(it){return {key:it.key,label:it.label,method:it.method,result:it.result,note:it.note||""}}),createdAt:scRec.createdAt};_pt.assessment=_assess;_pt.updatedAt=new Date().toISOString();pushTicketToApi(_pt)}}
     addNotif({audience:"staff",customerId:null,ticketId:ticketId||null,text:T("New self-check received")+" — "+(SC.model||SC.customModel.trim())});
     SC.submitting=false;SC.phase="done";
     notify("ok",T("Self-check sent to reception."));
@@ -5888,13 +5953,14 @@ function scSubmit(){
 function scDone(){
   var hasTicket=!isGuestCheck()&&(!!SC.ticketId||myTickets().some(function(x){return x.deviceId===SC.deviceId&&x.stage!=="delivered"}));
   var tid=isGuestCheck()?null:(SC.ticketId||(SC.deviceId?(myTickets().find(function(x){return x.deviceId===SC.deviceId&&x.stage!=="delivered"})||{}).id:null));
-  if(!SC.deviceInfo)SC.deviceInfo={serial:"",cycles:"",guestEmail:""};
+  if(!SC.deviceInfo)SC.deviceInfo={guestEmail:""};
   var emailTo=isGuestCheck()?(SC.deviceInfo.guestEmail||""):(me()?me().email:"");
   var emailOk=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTo||"");
   return '<div class="flex flex-col items-center text-center" style="padding-top:2.5rem">'
     +'<span class="flex items-center justify-center rounded-full bg-ok-15 text-ok" style="width:64px;height:64px">'+ic("checkCircle","",1.8)+'</span>'
     +'<h1 class="font-bold tracking-tight text-fog" style="margin-top:1.25rem;font-size:24px">'+T("Self-check sent")+'</h1>'
     +'<div class="w-full" style="text-align:start">'+deviceInfoCardHtml()+'</div>'
+    +(function(){var _a=SC.reportAssessment||reportAssessment();return _a?'<div class="rounded-2xl border bg-card w-full" style="margin-top:1rem;padding:1rem;border-color:var(--color-line);text-align:start"><p class="text-sm font-semibold text-fog">'+esc(T("Macintosh assistant's opinion"))+'</p><p class="text-sm text-dim2" style="margin-top:.375rem;line-height:1.9">'+esc(_a)+'</p><div style="margin-top:.75rem">'+GhostBtn(T("Ask the assistant about the report"),{cls:"w-full",onclick:"askAssistantAboutReport()"})+'</div></div>':""})()
     +(SC.emailState==="sent"?'<p class="text-sm font-semibold" style="color:var(--color-ok);margin-top:1rem">✓ '+esc(T("Report sent to your email"))+'</p>':"")
     +(SC.emailState==="failed"?'<p class="text-sm font-semibold" style="color:var(--color-err);margin-top:1rem">'+esc(T("Couldn't send the email — try again."))+'</p>':"")
     +(isGuestCheck()?'<div class="w-full" style="margin-top:1rem;text-align:start">'+Field(T("Email address"),'<input type="email" dir="ltr" aria-label="'+esc(T("Email address"))+'" class="inp" style="text-align:start" placeholder="name@example.com" value="'+attr(SC.deviceInfo.guestEmail||"")+'" oninput="scGuestEmailInput(this.value)" />')+'<p class="text-xs text-mute" style="margin-top:.375rem">'+esc(T("Enter your email to receive the report"))+'</p></div>'
@@ -5915,7 +5981,7 @@ function scDone(){
    view uses); with no ticket it falls back to the browser print
    dialog, where "Save as PDF" is one tap. */
 function scGuestEmailInput(v){
-  if(!SC.deviceInfo)SC.deviceInfo={serial:"",cycles:"",guestEmail:""};
+  if(!SC.deviceInfo)SC.deviceInfo={guestEmail:""};
   SC.deviceInfo.guestEmail=v;
   var b=document.getElementById("sc-email-btn");
   if(b)b.disabled=!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v||"");
@@ -5934,7 +6000,7 @@ function scSendReportEmail(){
   fetch("/api/send-report",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
     to:to,ticketRef:t.ref,customerName:isGuestCheck()?"Guest":(me()?me().name:""),
     model:sc?sc.model:(SC.model||SC.customModel||""),modelYear:sc?sc.modelYear:(SC.modelYear||null),stage:"Self-check",issue:"",
-    checklist:checklist,diagnosis:"",fee:"",notes:SC.manualNotes||"",signature:""
+    checklist:checklist,diagnosis:"",fee:"",notes:SC.manualNotes||"",signature:"",assessment:SC.reportAssessment||reportAssessment()
   })}).then(function(r){return r.json().catch(function(){return null})}).then(function(d){
     SC.emailState=(d&&d.ok)?"sent":"failed";if(d&&d.ok)SC.emailSent=true;render();
   }).catch(function(){SC.emailState="failed";render()});
@@ -7163,9 +7229,10 @@ function thisDeviceCard(){
   var det=resolveThisDevice();
   var dev=det.deviceId?devById(det.deviceId):null;
   var info=[det.os,det.screen,det.ram?("~"+det.ram+" GB RAM"):"",det.cores?det.cores+" cores":""].filter(function(x){return x}).join(" · ");
+  var _devImg=dev?deviceImgFor(dev.category,dev.model):null;
   if((det.state==="matched"||det.state==="registered")&&dev){
     return '<section class="rounded-2xl border bg-card" style="padding:1rem;border-color:var(--color-line)">'
-      +'<div class="flex items-center gap-3"><span class="flex items-center justify-center rounded-xl bg-elev text-dim2 shrink-0" style="width:44px;height:44px">'+CategoryIcon(dev.category)+'</span>'
+      +'<div class="flex items-center gap-3">'+(_devImg?'<img src="'+_devImg+'" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:12px;border:1px solid var(--color-line)">':'<span class="flex items-center justify-center rounded-xl bg-elev text-dim2 shrink-0" style="width:44px;height:44px">'+CategoryIcon(dev.category)+'</span>')
       +'<span class="min-w-0 flex-1"><span class="block text-sm font-semibold text-fog">'+T("This device")+': '+esc(modelDisplayName(dev.model,deviceModelYear(dev)))+'</span><span class="block text-xs text-dim2">'+esc(info)+'</span></span>'
       +(det.state==="registered"?Badge(T("Registered automatically"),"brand"):"")+'</div>'
       +'<p class="text-xs text-dim2" style="margin-top:.5rem">'+(det.state==="registered"?T("We registered this device automatically — it is now in your devices."):T("Detected automatically — no need to pick it by hand."))+'</p>'
@@ -7201,9 +7268,7 @@ function startDetectedCheck(mode){
   var det=resolveThisDevice();
   var dev=det.deviceId?devById(det.deviceId):null;
   var _ak=autoKeysFor(dev?dev.category:(det.category||"iPhone"));
-  SC={phase:mode==="auto"?"autotest":"manual",ticketId:null,deviceId:dev?dev.id:null,category:dev?dev.category:(det.category||"iPhone"),model:dev?dev.model:(det.modelGuess||det.family||""),modelYear:det.yearGuess||null,customModel:"",sameModel:true,stepIdx:0,results:{},perms:{camera:"unknown",microphone:"unknown",battery:"unknown",storage:"unknown"},permBusy:false,submitting:false,auto:{running:false,done:false,checks:_ak.map(autoCheckDef),streams:[]},manualNotes:"",hasDamage:false,fromManual:mode==="manual",fromAuto:false,autoStart:mode==="auto",deviceInfo:{serial:"",cycles:"",guestEmail:""},emailState:"idle",emailSent:false};
-  if(dev&&dev.serialNumber&&dev.serialNumber!=="—")SC.deviceInfo.serial=dev.serialNumber;
-  if(dev&&dev.chargeCycles)SC.deviceInfo.cycles=String(dev.chargeCycles).replace(/[^\d]/g,"");
+  SC={phase:mode==="auto"?"autotest":"manual",ticketId:null,deviceId:dev?dev.id:null,category:dev?dev.category:(det.category||"iPhone"),model:dev?dev.model:(det.modelGuess||det.family||""),modelYear:det.yearGuess||null,customModel:"",sameModel:true,stepIdx:0,results:{},perms:{camera:"unknown",microphone:"unknown",battery:"unknown",storage:"unknown"},permBusy:false,submitting:false,auto:{running:false,done:false,checks:_ak.map(autoCheckDef),streams:[]},manualNotes:"",hasDamage:false,fromManual:mode==="manual",fromAuto:false,autoStart:false,deviceInfo:{guestEmail:""},emailState:"idle",emailSent:false};
   SCW={touch:{},displayIdx:0,stream:null,micStream:null,raf:0,typed:"",camFacing:"user",camSides:{front:false,rear:false},chargeMsg:"",chargeTimer:null,motionOn:false};
   CUST.view={name:"selfcheck"};render();window.scrollTo(0,0);
 }
@@ -7308,6 +7373,7 @@ function render(){
 }
 applyPrefs();
 render();
+setTimeout(backfillBookingTickets,2000);
 /* Cross-tab sync: when another tab on this device updates the saved
    state (e.g. the dashboard in a second tab), reload it here so both
    views stay in step. */
