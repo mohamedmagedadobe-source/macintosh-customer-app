@@ -2521,7 +2521,7 @@ function PasswordField(label,value,stateKey,showKey,err,autocomplete){
 function PasswordFieldGeneric(label,value,oninputAttr,show,onclickToggle,err,autocomplete){
   return Field(label,
     '<div class="relative"><span class="absolute text-mute" style="inset-inline-start:.75rem;top:50%;transform:translateY(-50%);display:flex">'+ic("lock","")+'</span>'
-    +'<input type="'+(show?"text":"password")+'" dir="ltr" autocomplete="'+autocomplete+'" aria-label="'+esc(label)+'" class="inp" style="padding-inline-start:2.25rem;padding-inline-end:2.75rem;text-align:start" value="'+attr(value)+'" oninput="'+oninputAttr+'" />'
+    +'<input type="'+(show?"text":"password")+'" dir="ltr" autocomplete="'+autocomplete+'" aria-label="'+esc(label)+'" class="inp" style="padding-inline-start:2.25rem;padding-inline-end:2.75rem;text-align:start" value="'+attr(value)+'" oninput="'+oninputAttr+'" onchange="'+oninputAttr+'" />'
     +'<button type="button" aria-label="'+esc(show?T("Hide password"):T("Show password"))+'" onclick="'+onclickToggle+'" class="absolute flex items-center justify-center rounded-lg text-dim2" style="inset-inline-end:.375rem;top:50%;transform:translateY(-50%);width:32px;height:32px">'+ic(show?"eyeOff":"eye","")+'</button></div>',err);
 }
 function PhoneFields(stateKey,phoneError,refreshFn){
@@ -3553,6 +3553,16 @@ function privacyHtml(){
 }
 async function changePassword(){
   if(PRV.busy)return;
+  /* Sync from the DOM first: browser autofill / password managers can fill
+     these fields without firing input events, so PRV alone may be stale
+     (the live test hit exactly this: every submit said "Password is
+     required." with the fields looking filled). Reading the DOM also keeps
+     the typed values on a failed submit instead of clearing the fields. */
+  var _curEl=document.querySelector('#overlay-root input[autocomplete="current-password"]');
+  var _newEls=document.querySelectorAll('#overlay-root input[autocomplete="new-password"]');
+  if(_curEl)PRV.cur=_curEl.value;
+  if(_newEls[0])PRV.np=_newEls[0].value;
+  if(_newEls[1])PRV.cf=_newEls[1].value;
   PRV.err="";PRV.msg="";
   if(!PRV.cur){PRV.err=T("Password is required.");openModal(privacyHtml());return}
   if(!PRV.np||PRV.np.length<8||!/[A-Za-z]/.test(PRV.np)||!/\d/.test(PRV.np)){PRV.err=T("Password too short");openModal(privacyHtml());return}
