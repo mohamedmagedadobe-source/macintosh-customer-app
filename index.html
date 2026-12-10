@@ -1319,6 +1319,17 @@ var AR = {
   "Bluetooth is available": "البلوتوث متاح",
   "Bluetooth is off or unavailable": "البلوتوث مقفول أو مش متاح",
   "Bluetooth check isn't available in this browser": "فحص البلوتوث مش متاح في المتصفح ده",
+  "Turn Bluetooth on first — from Settings or Control Center — then tap Check now.": "افتح البلوتوث الأول — من الإعدادات أو مركز التحكم — وبعدين دوس «افحص دلوقتي».",
+  "Turn Bluetooth on from Settings or Control Center first — the app then checks availability (it never pairs).": "افتح البلوتوث الأول من الإعدادات أو مركز التحكم — وبعدين الأبلكيشن بيتأكد إنه متاح (من غير ما يقترن بأي جهاز).",
+  "Turn Bluetooth on from Settings or Control Center, then try connecting earbuds or a device you own.": "افتح البلوتوث من الإعدادات أو مركز التحكم، وبعدين جرّب توصّل سماعة أو جهاز عندك.",
+  "Bluetooth is on — check now": "البلوتوث مفتوح — افحص دلوقتي",
+  "It worked — connected": "اشتغل — اتوصل",
+  "It didn't work": "مش شغال",
+  "Skip this check": "تخطَّ الفحص ده",
+  "Bluetooth connected — it works": "البلوتوث اتوصل — شغال",
+  "Bluetooth didn't connect": "البلوتوث متوصلش",
+  "Bluetooth check skipped": "تم تخطي فحص البلوتوث",
+  "If Bluetooth cannot be checked from the browser, turn it on and try connecting earbuds you own, then mark the result below.": "لو البلوتوث مش بيتفحص من المتصفح، شغّله وجرّب توصّل سماعة بتاعتك، وبعدين علّم النتيجة تحت.",
   "Flash turned on and off": "الفلاش اشتغل واتقفل",
   "Flash is on — you should see it light up.": "الفلاش شغال — المفروض تشوفه منوّر.",
   "Trying the flash…": "بيجرّب الفلاش…",
@@ -1844,13 +1855,22 @@ var PAPER16=[
  {key:"charging",name:"Charging dock"},
  {key:"battery",name:"Battery capacity"},
  {key:"liquid",name:"Liquid issue"}];
+/* Platform checklist: which paper items exist on this platform at all.
+   A Mac has no touch screen, no earpiece, no flash, no silent switch
+   and no motion sensors to test; a desktop Mac has no Touch ID, no
+   battery and no charging dock either. An iPad has no earpiece, no
+   call mic and no silent switch. Items that don't exist on the
+   platform are DROPPED from the list — the list itself is the
+   platform's list, never a row of "not applicable". */
+function isDesktopMac(category){return category==="iMac"||category==="Mac mini"||category==="Mac Studio"}
 function paperNA(key,category){
-  var macDesk=(category==="iMac"||category==="Mac mini");
+  var macDesk=isDesktopMac(category);
   var isMac=(category==="MacBook"||macDesk);
   switch(key){
     case "touch":return isMac;
     case "biometric":return macDesk||category==="Apple Watch";
     case "earpiece":return isMac||category==="iPad";
+    case "mic_calls":return category==="iPad";
     case "sensor":return isMac;
     case "flash":return isMac||category==="Apple Watch";
     case "silent":return isMac||category==="iPad"||category==="Apple Watch";
@@ -1858,20 +1878,6 @@ function paperNA(key,category){
     case "charging":return macDesk;
     case "battery":return macDesk;
     default:return false;
-  }
-}
-function paperNANote(key,category){
-  switch(key){
-    case "touch":return T("This Mac has no touch screen.");
-    case "biometric":return category==="Apple Watch"?T("Apple Watch has no Face ID or fingerprint."):T("No Touch ID on this Mac without a Magic Keyboard with Touch ID.");
-    case "earpiece":return T("No earpiece speaker on this device — calls use the loud speaker.");
-    case "sensor":return T("No proximity / motion sensors to test from the browser on this Mac.");
-    case "flash":return T("No camera flash on this device.");
-    case "silent":return T("No silent switch on this device.");
-    case "volume":return T("Volume on Apple Watch is controlled on screen, not with volume keys.");
-    case "charging":return T("Desktop Macs run on mains power — no charging dock.");
-    case "battery":return T("Desktop Macs have no battery.");
-    default:return T("Not applicable on this device");
   }
 }
 function selfCheckSteps(category){
@@ -1891,7 +1897,7 @@ function selfCheckSteps(category){
     mic_calls:function(){return scStep("mic_calls","Mic calls test","interactive","mic","The app plays its own test tone from the speakers and listens for it through the microphone (loopback) — nobody has to speak. If that cannot run, speak and watch the level bar move.",null,{autoKey:"mic"})},
     mic_voice:function(){return scStep("mic_voice","Mic voice test","guided","mic_voice","Tap Record, say a short sentence, then play it back — your voice should sound clear.")},
     flash:function(){return scStep("flash","Flash test","guided","flash","Tap Try flash — the app tries to switch the flash on from the camera.",null,{autoKey:"flash"})},
-    wifi_bt:function(){return scStep("wifi_bt","Wi-Fi / Bluetooth test connection","auto","wifi_bt","The app checks you are online and whether Bluetooth is available (availability only — it never pairs).",null,{autoKey:"wifi_bt"})},
+    wifi_bt:function(){return scStep("wifi_bt","Wi-Fi / Bluetooth test connection","auto","wifi_bt","Turn Bluetooth on from Settings or Control Center first — the app then checks availability (it never pairs).",null,{autoKey:"wifi_bt"})},
     network:function(){return scStep("network","Network connection","auto","none","Automatic network check — the app measures a real request to the server.",null,{autoKey:"network"})},
     silent:function(){return scGuided("silent","Silent key test","Move the silent switch on the side of the phone and watch the silent icon appear / disappear on the screen. The browser cannot read the switch itself — confirm with your eyes, then mark the result.")},
     volume:function(){return scGuided("volume","Volumes key (Up / Down) test",volHint)},
@@ -1911,8 +1917,11 @@ function selfCheckSteps(category){
   };
   // Fix the battery step's autoKey (scValues has no extra param slot for it).
   bhPhone.autoKey="battery";bhMac.autoKey="battery";
-  return PAPER16.map(function(p){
-    if(paperNA(p.key,category))return scNA(p.key,p.name,paperNANote(p.key,category));
+  /* Platform list: items that don't exist on this platform are dropped
+     here — the returned list IS the platform's checklist (iPhone 16,
+     iPad 13, MacBook 11, desktop Mac 8). The report / email / dashboard
+     all build from this list, so they carry the platform's items. */
+  return PAPER16.filter(function(p){return !paperNA(p.key,category)}).map(function(p){
     var s=defs[p.key]();
     // Keep the canonical paper name even when a shared constant differs.
     s.name=p.name;s.label=p.name;
@@ -4548,11 +4557,21 @@ function scStartSteps(){SC.phase="steps";SC.stepIdx=0;SC.results={};render();win
    test + send completes with zero human steps. */
 var AUTO_LABELS={device:"Device info",battery:"Battery",storage:"Storage",network:"Network",screen:"Screen",camera_front:"Front camera",camera_rear:"Rear camera",mic:"Microphone (calls)",speaker:"Loud speaker",wifi_bt:"Wi-Fi / Bluetooth",flash:"Flash"};
 var AUTO_KEYS=["device","battery","storage","network","screen","camera_front","camera_rear","mic","speaker","wifi_bt","flash"];
+/* Platform auto-test keys: a Mac has no rear camera and no flash, and a
+   desktop Mac has no battery — those checks don't exist on the platform
+   instead of running and failing. iPhone and iPad run the full set. */
+function autoKeysFor(category){
+  var keys=AUTO_KEYS.slice();
+  var isMac=(category==="MacBook"||isDesktopMac(category));
+  if(isMac)keys=keys.filter(function(k){return k!=="camera_rear"&&k!=="flash"});
+  if(isDesktopMac(category))keys=keys.filter(function(k){return k!=="battery"});
+  return keys;
+}
 function autoCheckDef(key){return {key:key,label:AUTO_LABELS[key]||key,status:"pending",detail:""}}
 function scStartAuto(){
   SC.fromManual=false;SC.fromAuto=false;
   SC.phase="autotest";
-  SC.auto={running:false,done:false,checks:AUTO_KEYS.map(autoCheckDef),streams:[]};
+  SC.auto={running:false,done:false,checks:autoKeysFor(SC.category).map(autoCheckDef),streams:[]};
   render();window.scrollTo(0,0);
 }
 function autoStatusMeta(c){
@@ -4569,8 +4588,14 @@ function autoRowHtml(c){
   if((c.key==="camera_front"||c.key==="camera_rear")&&SC.auto&&SC.auto.running)h+='<video id="auto-cam" autoplay playsinline muted style="width:100%;height:180px;object-fit:cover;border-radius:12px;background:#000;margin-top:.5rem"></video>';
   if(c.key==="mic"&&SC.auto&&SC.auto.running)h+='<div style="margin-top:.5rem;height:12px;border-radius:999px;background:var(--color-elev);overflow:hidden"><div id="auto-mic-bar" style="height:100%;width:0%;background:var(--color-brand)"></div></div><p class="text-xs text-dim2" style="margin-top:.375rem">'+T("Testing the mic by itself — the app plays a tone and listens for it")+'</p>';
   if(c.key==="screen")h+='<div class="flex" style="gap:.25rem;margin-top:.5rem">'+["#ff3b30","#34c759","#0a84ff","#ffffff","#000000"].map(function(col){return '<span style="flex:1;height:34px;border-radius:8px;border:1px solid var(--color-line);background:'+col+'"></span>'}).join("")+'</div><p class="text-xs text-dim2" style="margin-top:.375rem">'+T("Check the panels with your eyes for dead pixels or lines.")+'</p>';
+  /* Guided Bluetooth: the check waits for the person — turn Bluetooth on
+     first (Web Bluetooth), or confirm a manual connection (Safari /
+     iPhone, no Web Bluetooth). The buttons resolve the check; Skip
+     resolves it as "couldn't determine" so the test never stalls. */
+  if(c.guided==="bt_prompt")h+='<div class="flex gap-2" style="margin-top:.5rem;flex-wrap:wrap">'+PrimaryBtn(T("Bluetooth is on — check now"),{onclick:"btCheckNow()"})+GhostBtn(T("Skip this check"),{onclick:"btSkip()"})+'</div>';
+  if(c.guided==="bt_manual")h+='<div class="flex gap-2" style="margin-top:.5rem;flex-wrap:wrap">'+PrimaryBtn(T("It worked — connected"),{onclick:"btManualResult(true)"})+GhostBtn(T("It didn't work"),{onclick:"btManualResult(false)"})+GhostBtn(T("Skip this check"),{onclick:"btSkip()"})+'</div>';
   h+='</span><span class="flex flex-col items-end" style="gap:.375rem">'+autoDotHtml(c);
-  if(c.status==="unknown")h+=GhostBtn(T("Retry"),{onclick:"retryAutoCheck('"+c.key+"')"});
+  if(c.status==="unknown"||c.status==="issue")h+=GhostBtn(T("Retry"),{onclick:"retryAutoCheck('"+c.key+"')"});
   if(c.key==="speaker"&&c.status==="ok")h+=GhostBtn(T("I didn't hear it"),{onclick:"autoMarkIssue('speaker','tone')"});
   if(c.key==="storage"&&window.showDirectoryPicker)h+=GhostBtn(T("Grant storage access"),{onclick:"grantStorageAccess()"});
   if(c.status==="ok"&&c.key!=="speaker")h+=GhostBtn(T("Report a problem"),{onclick:"autoMarkIssue('"+c.key+"','manual')"});
@@ -4782,8 +4807,10 @@ function autoSetRow(c){
 function autoStopStreams(){(SC.auto.streams||[]).forEach(function(s){try{s.getTracks().forEach(function(x){x.stop()})}catch(e){}});SC.auto.streams=[]}
 function runAutoTest(){
   if(!SC.auto)return;
+  autoStopStreams();
+  SC.auto.btPending=null;
   SC.auto.running=true;SC.auto.done=false;
-  SC.auto.checks.forEach(function(c){c.status="pending";c.detail=""});
+  SC.auto.checks.forEach(function(c){c.status="pending";c.detail="";c.guided=null});
   render();
   var chain=Promise.resolve();
   SC.auto.checks.forEach(function(c){
@@ -4793,7 +4820,15 @@ function runAutoTest(){
 }
 function retryAutoCheck(key){
   if(!SC.auto)return;var c=SC.auto.checks.find(function(x){return x.key===key});if(!c)return;
-  c.status="pending";c.detail="";autoSetRow(c);
+  /* A real re-run, not a cosmetic reset: stop any live camera/mic stream
+     from the failed attempt, clear the old result AND any pending
+     Bluetooth prompt, then run the check from scratch — the check itself
+     requests its permissions again (the browser re-prompts when the
+     permission is in "prompt" state; a still-denied permission fails
+     honestly again instead of pretending). */
+  autoStopStreams();
+  if(SC.auto.btPending)SC.auto.btPending=null;
+  c.status="pending";c.detail="";c.guided=null;render();
   runAutoCheck(c).then(function(r){c.status=r.status;c.detail=r.detail;if(r.charging!==undefined)c.charging=r.charging;autoStopStreams();render()}).catch(function(){c.status="unknown";c.detail=T("Couldn't determine");render()});
 }
 function autoMarkIssue(key,why){
@@ -4811,7 +4846,7 @@ function runAutoCheck(c){
   if(c.key==="screen")return Promise.resolve(autoScreenCheck());
   if(c.key==="camera_front")return autoWithTimeout(autoCameraCheck("user"),15000);
   if(c.key==="camera_rear")return autoWithTimeout(autoCameraCheck("environment"),15000);
-  if(c.key==="wifi_bt")return autoWithTimeout(autoWifiBtCheck(),8000);
+  if(c.key==="wifi_bt")return autoWifiBtCheck(); /* user-gated: no timeout — the prompt waits for the person (Skip resolves it) */
   if(c.key==="flash")return autoWithTimeout(autoFlashCheck(),8000);
   if(c.key==="mic")return autoWithTimeout(autoMicCheck(),15000);
   if(c.key==="speaker")return autoWithTimeout(autoSpeakerCheck(),8000);
@@ -5037,19 +5072,60 @@ function autoCameraCheck(facing){
     return {status:"unknown",detail:T("Camera isn't available on this device.")};
   });
 }
-/* Wi-Fi / Bluetooth (auto): online state + connection type, plus
-   Bluetooth AVAILABILITY ONLY (navigator.bluetooth.getAvailability) —
-   never pairing. No Bluetooth API, or Bluetooth off/unavailable, is
-   honestly yellow — never green, never a silent pass. */
+/* Wi-Fi / Bluetooth (auto, GUIDED): Bluetooth is never checked silently.
+   The check first asks the person to turn Bluetooth ON (Settings /
+   Control Center), then — only after they confirm — checks availability
+   via navigator.bluetooth.getAvailability() (never pairing). On Safari /
+   iPhone there is no Web Bluetooth at all, so the test is a guided
+   manual one: turn Bluetooth on, try connecting earbuds or a device you
+   own, and mark whether it worked. Either way the check returns a
+   promise that resolves ONLY when the person taps a button — Skip
+   resolves it as "couldn't determine" so the auto test never stalls.
+   No Bluetooth API, Bluetooth off, or a failed manual connection is
+   honestly yellow/red — never a silent green. */
 function autoWifiBtCheck(){
   if(!navigator.onLine)return Promise.resolve({status:"issue",detail:T("Offline")});
   var conn=navigator.connection||{};
   var base=T("Online")+(conn.effectiveType?" · "+conn.effectiveType:"");
-  if(!navigator.bluetooth||!navigator.bluetooth.getAvailability)return Promise.resolve({status:"unknown",detail:base+" · "+T("Bluetooth check isn't available in this browser")});
-  return navigator.bluetooth.getAvailability().then(function(av){
-    if(av)return {status:"ok",detail:base+" · "+T("Bluetooth is available")};
-    return {status:"unknown",detail:base+" · "+T("Bluetooth is off or unavailable")};
-  }).catch(function(){return {status:"unknown",detail:base+" · "+T("Bluetooth check isn't available in this browser")}});
+  var c=SC.auto?SC.auto.checks.find(function(x){return x.key==="wifi_bt"}):null;
+  if(!navigator.bluetooth||!navigator.bluetooth.getAvailability){
+    return new Promise(function(resolve){
+      if(SC.auto)SC.auto.btPending={resolve:resolve,base:base};
+      if(c){c.guided="bt_manual";c.detail=base+" · "+T("Turn Bluetooth on from Settings or Control Center, then try connecting earbuds or a device you own.");render();}
+    });
+  }
+  return new Promise(function(resolve){
+    if(SC.auto)SC.auto.btPending={resolve:resolve,base:base};
+    if(c){c.guided="bt_prompt";c.detail=base+" · "+T("Turn Bluetooth on first — from Settings or Control Center — then tap Check now.");render();}
+  });
+}
+/* Resolve the pending guided Bluetooth check (called by the buttons in
+   the auto row). Clears the prompt and re-renders so the buttons go
+   away; the auto-test chain then continues from the resolved result. */
+function btResolvePending(result){
+  if(!SC.auto||!SC.auto.btPending)return;
+  var r=SC.auto.btPending;SC.auto.btPending=null;
+  var c=SC.auto.checks.find(function(x){return x.key==="wifi_bt"});
+  if(c)c.guided=null;
+  render();
+  r.resolve(result);
+}
+function btCheckNow(){
+  var p=SC.auto&&SC.auto.btPending;if(!p)return;
+  var base=p.base;
+  navigator.bluetooth.getAvailability().then(function(av){
+    btResolvePending(av?{status:"ok",detail:base+" · "+T("Bluetooth is available")}:{status:"unknown",detail:base+" · "+T("Bluetooth is off or unavailable")});
+  }).catch(function(){
+    btResolvePending({status:"unknown",detail:base+" · "+T("Bluetooth check isn't available in this browser")});
+  });
+}
+function btManualResult(ok){
+  var p=SC.auto&&SC.auto.btPending;if(!p)return;
+  btResolvePending(ok?{status:"ok",detail:p.base+" · "+T("Bluetooth connected — it works")}:{status:"issue",detail:p.base+" · "+T("Bluetooth didn't connect")});
+}
+function btSkip(){
+  var p=SC.auto&&SC.auto.btPending;if(!p)return;
+  btResolvePending({status:"unknown",detail:p.base+" · "+T("Bluetooth check skipped")});
 }
 /* Flash (auto): try the camera torch via ImageCapture. If the browser
    cannot control a torch, this is honestly yellow — the guided flash
@@ -5328,7 +5404,7 @@ function scWidget(step){
   if(w==="wifi_bt"){
     var ac=SC.auto?SC.auto.checks.find(function(x){return x.key==="wifi_bt"}):null;
     var det=ac&&ac.detail?ac.detail:"";
-    return '<div class="rounded-2xl border bg-card" style="padding:1.5rem 1rem;border-color:var(--color-line)"><p class="text-sm text-dim2">'+T("The app checks you are online and whether Bluetooth is available (availability only — it never pairs).")+'</p>'+(det?'<p class="text-sm font-semibold text-fog" style="margin-top:.75rem">'+esc(det)+'</p>':"")+'<p class="text-xs text-mute" style="margin-top:.75rem">'+T("If Bluetooth cannot be checked from the browser, the result says so honestly — turn Bluetooth on and try connecting earbuds you own.")+'</p></div>';
+    return '<div class="rounded-2xl border bg-card" style="padding:1.5rem 1rem;border-color:var(--color-line)"><p class="text-sm text-dim2">'+T("Turn Bluetooth on from Settings or Control Center first — the app then checks availability (it never pairs).")+'</p>'+(det?'<p class="text-sm font-semibold text-fog" style="margin-top:.75rem">'+esc(det)+'</p>':"")+'<p class="text-xs text-mute" style="margin-top:.75rem">'+T("If Bluetooth cannot be checked from the browser, turn it on and try connecting earbuds you own, then mark the result below.")+'</p></div>';
   }
   if(w==="charging"){
     return '<div class="rounded-2xl border bg-card text-center" style="padding:1.5rem 1rem;border-color:var(--color-line)"><p class="text-sm text-dim2">'+T("Plug the charger in now — the app watches the charging state live.")+'</p><p id="sc-charge-state" class="text-sm font-semibold text-fog" style="margin-top:1rem">'+esc(SCW.chargeMsg||T("Waiting for the charger…"))+'</p><div style="margin-top:1rem">'+PrimaryBtn(T("Check charging now"),{onclick:"scCheckCharging()"})+'</div><p class="text-xs text-mute" style="margin-top:.75rem">'+T("Note if the cable feels loose or charging stops when it moves.")+'</p></div>';
@@ -6826,7 +6902,8 @@ function thisDeviceCard(){
 function startDetectedCheck(mode){
   var det=resolveThisDevice();
   var dev=det.deviceId?devById(det.deviceId):null;
-  SC={phase:mode==="auto"?"autotest":"manual",ticketId:null,deviceId:dev?dev.id:null,category:dev?dev.category:(det.category||"iPhone"),model:dev?dev.model:(det.modelGuess||det.family||""),modelYear:det.yearGuess||null,customModel:"",sameModel:true,stepIdx:0,results:{},perms:{camera:"unknown",microphone:"unknown",battery:"unknown",storage:"unknown"},permBusy:false,submitting:false,auto:{running:false,done:false,checks:AUTO_KEYS.map(autoCheckDef),streams:[]},manualNotes:"",hasDamage:false,fromManual:mode==="manual",fromAuto:false,autoStart:mode==="auto",deviceInfo:{serial:"",cycles:"",guestEmail:""},emailState:"idle",emailSent:false};
+  var _ak=autoKeysFor(dev?dev.category:(det.category||"iPhone"));
+  SC={phase:mode==="auto"?"autotest":"manual",ticketId:null,deviceId:dev?dev.id:null,category:dev?dev.category:(det.category||"iPhone"),model:dev?dev.model:(det.modelGuess||det.family||""),modelYear:det.yearGuess||null,customModel:"",sameModel:true,stepIdx:0,results:{},perms:{camera:"unknown",microphone:"unknown",battery:"unknown",storage:"unknown"},permBusy:false,submitting:false,auto:{running:false,done:false,checks:_ak.map(autoCheckDef),streams:[]},manualNotes:"",hasDamage:false,fromManual:mode==="manual",fromAuto:false,autoStart:mode==="auto",deviceInfo:{serial:"",cycles:"",guestEmail:""},emailState:"idle",emailSent:false};
   if(dev&&dev.serialNumber&&dev.serialNumber!=="—")SC.deviceInfo.serial=dev.serialNumber;
   if(dev&&dev.chargeCycles)SC.deviceInfo.cycles=String(dev.chargeCycles).replace(/[^\d]/g,"");
   SCW={touch:{},displayIdx:0,stream:null,micStream:null,raf:0,typed:"",camFacing:"user",camSides:{front:false,rear:false},chargeMsg:"",chargeTimer:null,motionOn:false};
@@ -6869,6 +6946,9 @@ function scOpenStep(i){stopScStreams();SC.stepIdx=i;SC.phase="steps";render();wi
 function runManualAuto(key){
   if(!SC||!SC.auto)return;
   var c=SC.auto.checks.find(function(x){return x.key===key});if(!c||c._running)return;
+  /* Bluetooth is a guided check — its prompt buttons only exist in the
+     autotest view, so run it there instead of from the grid tile. */
+  if(key==="wifi_bt"){SC.phase="autotest";render();retryAutoCheck("wifi_bt");return}
   c._running=true;c.status="pending";c.detail="";
   var d=document.getElementById("manual-auto-dot-"+key);if(d)d.style.background="var(--color-mute)";
   runAutoCheck(c).then(function(r){c._running=false;c.status=r.status;c.detail=r.detail;if(r.charging!==undefined)c.charging=r.charging;autoStopStreams();render()}).catch(function(){c._running=false;c.status="unknown";c.detail=T("Couldn't determine");render()});
