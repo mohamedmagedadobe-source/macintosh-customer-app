@@ -93,6 +93,25 @@ function cleanStr(v, max = 500) {
 }
 
 export default async function handler(req, res) {
+  // CORS: the reception dashboard runs on a different Vercel domain and
+  // polls GET /api/tickets from the browser. Without
+  // Access-Control-Allow-Origin the browser blocks reading the response
+  // (the API itself answers fine — curl proves it), so the dashboard
+  // falls back to local-only demo data with a "live sync failed" banner.
+  // Only the dashboard origin is allowed to read tickets cross-origin;
+  // the customer app calls this same-origin and is unaffected.
+  res.setHeader(
+    "Access-Control-Allow-Origin",
+    "https://macintosh-reception-app.vercel.app"
+  );
+  res.setHeader("Vary", "Origin");
+  if (req.method === "OPTIONS") {
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    res.setHeader("Access-Control-Max-Age", "86400");
+    return sendJson(res, 200, { ok: true });
+  }
+
   if (req.method === "GET") {
     const client = await getClient();
     if (!client) {
