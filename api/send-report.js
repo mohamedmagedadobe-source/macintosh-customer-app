@@ -153,6 +153,11 @@ function mailHtml(d) {
       `<div style="font-size:13px;color:#83848b;margin-bottom:4px">ملاحظات</div>` +
       `<div style="font-size:14px;color:#17181c;line-height:1.9">${esc(d.notes)}</div></div>`
     : "";
+  const assessmentBlock = d.assessment
+    ? `<div style="background:#fff7ed;border-right:4px solid #F47A20;border-radius:8px;padding:14px 16px;margin:18px 0">` +
+      `<div style="font-size:13px;color:#83848b;margin-bottom:4px">رأي مساعد ماكنتوش</div>` +
+      `<div style="font-size:14px;color:#17181c;line-height:1.9">${esc(d.assessment)}</div></div>`
+    : "";
   const sigBlock = d.signature
     ? `<p style="font-size:13px;color:#55565e;line-height:1.9;margin:18px 0 0">توقيع العميل: <b>${esc(d.signature)}</b></p>`
     : "";
@@ -179,6 +184,7 @@ ${infoRow("المشكلة", d.issue || "—")}
 </tbody></table>
 ${diagBlock}
 ${notesBlock}
+${assessmentBlock}
 ${rows ? `<h2 style="font-size:15px;color:#17181c;margin:22px 0 10px">نتيجة الفحص</h2>
 <table style="width:100%;border-collapse:collapse;font-size:13px" cellpadding="0" cellspacing="0">
 <thead><tr style="background:#17181c;color:#ffffff"><th style="text-align:start;padding:10px 12px">البند</th><th style="text-align:center;padding:10px 12px">النتيجة</th><th style="text-align:start;padding:10px 12px">ملاحظات</th></tr></thead>
@@ -531,6 +537,11 @@ function buildReportPdf(d) {
         y = ensureSpace(doc, y, 60);
         y = drawPdfSection(doc, y, "ملاحظات");
         y += drawMixedParagraph(doc, d.notes, RIGHT_X, y + 2, CONTENT_W, 12, {}) + 18;
+      }
+      if (d.assessment) {
+        y = ensureSpace(doc, y, 60);
+        y = drawPdfSection(doc, y, "رأي مساعد ماكنتوش");
+        y += drawMixedParagraph(doc, d.assessment, RIGHT_X, y + 2, CONTENT_W, 12, {}) + 18;
       }
       y = ensureSpace(doc, y, 90);
       y = drawPdfSection(doc, y, "نتيجة الفحص");
