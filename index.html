@@ -672,6 +672,7 @@ var AR = {
   "Continue to manual checks": "كمّل للفحص اليدوي",
   "Automatic checks complete": "الفحص الأوتوماتيك خلص",
   "The app tests the camera, mic, speakers, screen, battery, storage and network by itself — allow the permissions it asks for so it can check them.": "الأبلكيشن بيختبر الكاميرا والمايك والسماعات والشاشة والبطارية والتخزين والشبكة بنفسه — وافق على الأذونات اللي بيطلبها عشان يقدر يفحصها.",
+  "Then it will ask you to do a few quick things yourself — like moving the phone or unlocking with Face ID — and check each one.": "وبعدها هيطلب منك تعمل كام حاجة سريعة بنفسك — زي إنك تحرّك التليفون أو تفتح ببصمة الوجه — وهيتأكد من كل واحدة.",
   "Start automatic test": "ابدأ الفحص الأوتوماتيك",
   "Detected automatically": "اتعرف عليه أوتوماتيك",
   "Macintosh wants to check your battery percentage — open Settings → Battery and look at the percentage.": "ماكنتوش عايز يشوف نسبة البطارية — افتح الإعدادات ← البطارية وشوف النسبة.",
@@ -4873,7 +4874,7 @@ function scDevice(){
   h+='</div><div style="margin-top:1.5rem">'+PrimaryBtn(T("Start the check"),{cls:"w-full",disabled:!modelOk,onclick:"scStartAuto()"})+'</div></div>';
   return h;
 }
-function scStartSteps(){SC.phase="steps";SC.stepIdx=0;SC.results={};render();window.scrollTo(0,0)}
+function scStartSteps(){SC.guidedList=null;SC.guidedPos=0;SC.phase="steps";SC.stepIdx=0;SC.results={};render();window.scrollTo(0,0)}
 /* ---------------- Automatic device test (web) ----------------
    The app tests the hardware itself with real browser APIs —
    nothing is filled in by hand. Every check ends:
@@ -5055,21 +5056,53 @@ function diLiveTick(){
   if(!SC||(SC.phase!=="autotest"&&SC.phase!=="done")){if(DI_TIMER){clearInterval(DI_TIMER);DI_TIMER=null}return}
   refreshDeviceInfoLive();
 }
-/* Direct send path (2026-12-09 live-test fix): automatic test -> review
-   -> send. The manual checks are an option, never a gate — the review's
-   Back button returns to where the send started (auto test, or the
-   manual steps when the user came from there). */
+/* Direct send path (2026-12-09 live-test fix): automatic test -> guided
+   manual steps -> review -> send. The guided steps are part of the auto
+   flow but never a gate — each can be skipped with "Couldn't test" and
+   the auto screen's "Send to Reception" skips the pass entirely. The
+   review's Back button returns to where the send started (guided steps,
+   auto test, or the manual steps when the user came from there). */
 function scSendFromAuto(){if(!SC)return;SC.phase="summary";SC.fromAuto=true;SC.fromManual=false;render();window.scrollTo(0,0)}
 function scBackFromSummary(){
   if(!SC)return;
-  if(SC.fromManual){SC.phase="steps";SC.stepIdx=scSteps().length-1}
+  if(SC.guidedList&&SC.guidedList.length){SC.phase="steps";SC.guidedPos=SC.guidedList.length-1;SC.stepIdx=SC.guidedList[SC.guidedList.length-1]}
+  else if(SC.fromManual){SC.phase="steps";SC.stepIdx=scSteps().length-1}
   else if(SC.auto&&SC.auto.done){SC.phase="autotest"}
   else{SC.phase="manual"}
   render();window.scrollTo(0,0);
 }
+/* Guided pass: after the automatic checks finish, the auto flow walks
+   through the remaining paper items one at a time — the ones no browser
+   can test by itself (Face ID, volume keys, liquid, screen touch,
+   earpiece, sensors…). The app asks the person to do the action (move
+   the phone, unlock with Face ID, press the keys…) and the step verifies
+   it where it can (the touch grid lights up, the motion indicator
+   moves) — otherwise the person confirms the result with one tap.
+   Every step can be skipped with "Couldn't test", and the auto screen's
+   "Send to Reception" still skips the pass entirely, so the guided
+   steps are part of the flow but never a hard gate. */
+function guidedStepIndices(){
+  return scSteps().map(function(s,i){return {s:s,i:i}}).filter(function(x){return !x.s.autoKey&&x.s.kind!=="na"}).map(function(x){return x.i});
+}
+function startGuidedPass(){
+  if(!SC)return;
+  var list=guidedStepIndices();
+  if(!list.length){SC.phase="summary";SC.fromAuto=true;SC.fromManual=false;render();window.scrollTo(0,0);return}
+  SC.guidedList=list;SC.guidedPos=0;SC.stepIdx=list[0];
+  SC.phase="steps";SC.fromManual=true;SC.fromAuto=false;
+  render();window.scrollTo(0,0);
+}
+function scGuidedBack(){
+  stopScStreams();
+  if(SC.guidedList&&SC.guidedList.length){
+    if(SC.guidedPos>0){SC.guidedPos--;SC.stepIdx=SC.guidedList[SC.guidedPos]}
+    else{SC.phase="autotest"}
+  }else if(SC.stepIdx>0){SC.stepIdx--}
+  render();window.scrollTo(0,0);
+}
 function scAutoTest(){
   var a=SC.auto||{checks:[],running:false,done:false};
-  var h='<div>'+scHead(T("Automatic test"),T("The app tests the camera, mic, speakers, screen, battery, storage and network by itself — allow the permissions it asks for so it can check them."))
+  var h='<div>'+scHead(T("Automatic test"),T("The app tests the camera, mic, speakers, screen, battery, storage and network by itself — allow the permissions it asks for so it can check them.")+" "+T("Then it will ask you to do a few quick things yourself — like moving the phone or unlocking with Face ID — and check each one."))
     +'<p class="text-xs text-dim2" style="margin-top:.75rem">'+T("Green = working · Red = not working · Yellow = couldn't determine")+'</p>'
     +deviceInfoCardHtml()
     +'<div class="rounded-2xl border bg-card" style="margin-top:.75rem;padding:0 1rem;border-color:var(--color-line)">'+a.checks.map(autoRowHtml).join("")+'</div>';
@@ -5079,7 +5112,7 @@ function scAutoTest(){
     h+='<p class="text-xs text-dim2" style="margin-top:.75rem">'+T("Battery health %, cycle count and temperature aren't measurable from the browser — they're measured in the native app.")+'</p>'
       +'<div style="margin-top:1rem">'+Field(T("Manual notes (scratches / cracks / damage)"),'<textarea aria-label="'+esc(T("Manual notes (scratches / cracks / damage)"))+'" rows="2" class="inp" style="resize:none" placeholder="'+esc(T("Anything reception should know?"))+'" oninput="SC.manualNotes=this.value">'+esc(SC.manualNotes||"")+'</textarea>')+'</div>'
       +'<label class="flex items-center gap-2 text-sm text-dim2" style="gap:.625rem;cursor:pointer;margin-top:.75rem"><input type="checkbox" '+(SC.hasDamage?"checked":"")+' onchange="SC.hasDamage=this.checked" class="tgl" />'+T("There's visible damage (scratches / cracks)")+'</label>'
-      +'<div class="flex gap-2" style="margin-top:1.5rem">'+GhostBtn(T("Re-run all"),{cls:"flex-1",onclick:"runAutoTest()"})+PrimaryBtn(T("Continue to manual checks"),{cls:"flex-1",onclick:"SC.phase='manual';SC.fromManual=true;render();window.scrollTo(0,0)"})+'</div>'
+      +'<div class="flex gap-2" style="margin-top:1.5rem">'+GhostBtn(T("Re-run all"),{cls:"flex-1",onclick:"runAutoTest()"})+PrimaryBtn(T("Continue to manual checks"),{cls:"flex-1",onclick:"startGuidedPass()"})+'</div>'
       /* Direct send: the auto test + send must complete end-to-end with no
          human steps — the manual checks are optional, not a gate. */
       +'<div style="margin-top:.75rem">'+PrimaryBtn(T("Send to Reception"),{cls:"w-full",onclick:"scSendFromAuto()"})+'</div>';
@@ -5103,7 +5136,7 @@ function runAutoTest(){
   SC.auto.checks.forEach(function(c){
     chain=chain.then(function(){return runAutoCheck(c)}).then(function(r){c.status=r.status;c.detail=r.detail;if(r.photo){c.photo=r.photo;SC.auto.camPhoto=SC.auto.camPhoto||{};SC.auto.camPhoto[c.key==="camera_rear"?"environment":"user"]=r.photo}if(r.charging!==undefined)c.charging=r.charging;autoSetRow(c)}).catch(function(){c.status="unknown";c.detail=T("Couldn't determine");autoSetRow(c)});
   });
-  chain.then(function(){autoStopStreams();SC.auto.running=false;SC.auto.done=true;render();window.scrollTo(0,0)});
+  chain.then(function(){autoStopStreams();SC.auto.running=false;SC.auto.done=true;startGuidedPass()});
 }
 function retryAutoCheck(key){
   if(!SC.auto)return;var c=SC.auto.checks.find(function(x){return x.key===key});if(!c)return;
@@ -5768,8 +5801,11 @@ function scStepsView(){
   var res=SC.results[idx]||{result:null,note:"",photo:null};
   var effRes=scEffectiveResult(idx,step);
   var canNext=!!(res.result||(effRes&&effRes.result));
-  var h='<div>'+scHead(step?T(step.label):"",T("Step")+" "+(idx+1)+" "+T("of")+" "+steps.length+" · "+(SC.model||SC.customModel))
-    +'<div class="flex gap-1" dir="ltr" style="margin-top:1rem;gap:.25rem">'+steps.map(function(s,i){return '<span class="segment '+(i<idx||SC.results[i]?"segment-on":i===idx?"segment-on":"")+'" style="'+(i===idx?"opacity:1":"")+'"></span>'}).join("")+'</div>'
+  var gd=SC.guidedList&&SC.guidedList.length?SC.guidedList:null;
+  var stepNum=gd?SC.guidedPos+1:idx+1, stepTotal=gd?gd.length:steps.length;
+  var segs=gd?gd.map(function(gi,p){return '<span class="segment '+(p<SC.guidedPos||SC.results[gi]?"segment-on":p===SC.guidedPos?"segment-on":"")+'" style="'+(p===SC.guidedPos?"opacity:1":"")+'"></span>'}).join(""):steps.map(function(s,i){return '<span class="segment '+(i<idx||SC.results[i]?"segment-on":i===idx?"segment-on":"")+'" style="'+(i===idx?"opacity:1":"")+'"></span>'}).join("");
+  var h='<div>'+scHead(step?T(step.label):"",T("Step")+" "+stepNum+" "+T("of")+" "+stepTotal+" · "+(SC.model||SC.customModel))
+    +'<div class="flex gap-1" dir="ltr" style="margin-top:1rem;gap:.25rem">'+segs+'</div>'
     +'<p class="text-sm leading-relaxed text-dim2" style="margin-top:1rem">'+esc(T(step.hint))+'</p>'
     +(step&&step.method?'<p style="margin-top:.5rem">'+Badge(T(step.method),step.kind==="na"?"mute":"info")+'</p>':"")
     +(!res.result&&effRes&&effRes.auto?'<p class="text-xs text-dim2" style="margin-top:.5rem">'+T("Automatic result")+": "+esc(scResultLabel(effRes.result))+(effRes.note?" — "+esc(effRes.note):"")+'</p>':"")
@@ -5786,8 +5822,8 @@ function scStepsView(){
     +'<label class="btn-g press" style="cursor:pointer;font-size:13px;padding:.5rem .875rem">'+ic("camera","")+' '+(res.photo?T("Change photo"):T("Add a photo"))+'<input type="file" accept="image/*" class="hidden" onchange="scPhoto(this)" /></label></div>'
     +(SC.fromManual?'<div style="margin-top:1rem">'+GhostBtn(T("All tests"),{cls:"w-full",onclick:"SC.phase='manual';stopScStreams();render();window.scrollTo(0,0)"})+'</div>':"")
     +'<div class="flex gap-2" style="margin-top:1.5rem">'
-    +(idx>0?GhostBtn(T("Back"),{cls:"flex-1",onclick:"SC.stepIdx--;stopScStreams();render();window.scrollTo(0,0)"}):"")
-    +PrimaryBtn(idx===steps.length-1?T("Review results"):T("Next"),{cls:"flex-1",disabled:!canNext,onclick:"scNextStep()"})+'</div></div>';
+    +((gd||idx>0)?GhostBtn(T("Back"),{cls:"flex-1",onclick:"scGuidedBack()"}):"")
+    +PrimaryBtn((gd?SC.guidedPos===gd.length-1:idx===steps.length-1)?T("Review results"):T("Next"),{cls:"flex-1",disabled:!canNext,onclick:"scNextStep()"})+'</div></div>';
   return h;
 }
 function scSetResult(r){var cur=SC.results[SC.stepIdx]||{note:"",photo:null};cur.result=r;SC.results[SC.stepIdx]=cur;render()}
@@ -5802,7 +5838,11 @@ function scPhoto(input){
 function scNextStep(){
   SCW.chargeMsg="";
   stopScStreams();
-  if(SC.stepIdx>=scSteps().length-1){SC.phase="summary"}
+  if(SC.guidedList&&SC.guidedList.length){
+    if(SC.guidedPos>=SC.guidedList.length-1){SC.phase="summary"}
+    else{SC.guidedPos++;SC.stepIdx=SC.guidedList[SC.guidedPos]}
+  }
+  else if(SC.stepIdx>=scSteps().length-1){SC.phase="summary"}
   else SC.stepIdx++;
   render();window.scrollTo(0,0);
 }
@@ -7305,7 +7345,7 @@ function scManualGrid(){
     +PrimaryBtn(T("Review results"),{cls:"flex-1",onclick:"SC.phase='summary';render();window.scrollTo(0,0)"})+'</div></div>';
   return h;
 }
-function scOpenStep(i){stopScStreams();SC.stepIdx=i;SC.phase="steps";render();window.scrollTo(0,0)}
+function scOpenStep(i){stopScStreams();SC.guidedList=null;SC.guidedPos=0;SC.stepIdx=i;SC.phase="steps";render();window.scrollTo(0,0)}
 function runManualAuto(key){
   if(!SC||!SC.auto)return;
   var c=SC.auto.checks.find(function(x){return x.key===key});if(!c||c._running)return;
