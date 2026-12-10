@@ -3267,7 +3267,7 @@ var DF={open:false,editingId:null,category:"iPhone",model:"",customModel:"",seri
 var MODEL_SUGGESTIONS={iPhone:["iPhone 15 Pro","iPhone 14","iPhone 13"],iPad:["iPad Pro 11-inch","iPad Air"],MacBook:["MacBook Pro 14-inch","MacBook Air M2"],"iMac":["iMac 24-inch"],"Apple Watch":["Apple Watch Series 9"],"Mac mini":["Mac mini M2"],"Other":[]};
 function openDeviceForm(edit){
   DF.open=true;
-  if(edit){DF.editingId=edit.id;DF.category=edit.category;DF.sameModel=MODELS[edit.category].indexOf(edit.model)>=0;DF.model=MODELS[edit.category].indexOf(edit.model)>=0?edit.model:"";DF.customModel=MODELS[edit.category].indexOf(edit.model)>=0?"":edit.model;DF.serial=edit.serialNumber;DF.warranty=edit.warrantyInfo||"";DF.year=edit.modelYear?String(edit.modelYear):""}
+  if(edit){DF.editingId=edit.id;DF.category=edit.category;DF.sameModel=MODELS[edit.category].indexOf(edit.model)>=0;DF.model=MODELS[edit.category].indexOf(edit.model)>=0?edit.model:"";DF.customModel=MODELS[edit.category].indexOf(edit.model)>=0?"":edit.model;DF.serial=(edit.serialNumber&&edit.serialNumber!=="—")?edit.serialNumber:"";DF.warranty=edit.warrantyInfo||"";DF.year=edit.modelYear?String(edit.modelYear):""}
   else {DF.editingId=null;DF.category="iPhone";DF.model="";DF.customModel="";DF.serial="";DF.warranty="";DF.sameModel=true;DF.year=""}
   render();
 }
@@ -3293,13 +3293,14 @@ function deviceFormHtml(){
 function submitDeviceForm(){
   var model=(DF.sameModel?DF.model:DF.customModel.trim());
   if(!model){notify("err",T("Choose a model."));return}
-  if(DF.serial.trim().length>0&&DF.serial.trim().length<6){notify("err",T("Enter the serial number."));return}
+  var serialVal=DF.serial.trim()==="—"?"":DF.serial.trim();
+  if(serialVal.length>0&&serialVal.length<6){notify("err",T("Enter the serial number."));return}
   if(DF.editingId){
     var d=devById(DF.editingId);
-    if(d){d.category=DF.category;d.model=model;d.serialNumber=DF.serial.trim()?DF.serial.trim().toUpperCase():"—";d.warrantyInfo=DF.warranty.trim()||null;d.modelYear=DF.year?Number(DF.year):null}
+    if(d){d.category=DF.category;d.model=model;d.serialNumber=serialVal?serialVal.toUpperCase():"—";d.warrantyInfo=DF.warranty.trim()||null;d.modelYear=DF.year?Number(DF.year):null}
     notify("ok",T("Device updated."));
   } else {
-    DB.devices.push({id:nid(),customerId:me().id,category:DF.category,model:model,serialNumber:DF.serial.trim()?DF.serial.trim().toUpperCase():"—",warrantyInfo:DF.warranty.trim()||null,modelYear:DF.year?Number(DF.year):null,createdAt:new Date().toISOString()});
+    DB.devices.push({id:nid(),customerId:me().id,category:DF.category,model:model,serialNumber:serialVal?serialVal.toUpperCase():"—",warrantyInfo:DF.warranty.trim()||null,modelYear:DF.year?Number(DF.year):null,createdAt:new Date().toISOString()});
     notify("ok",T("Device added."));
   }
   DF.open=false;render();
@@ -3761,7 +3762,11 @@ function submitBooking(){
   setTimeout(function(){
     var m=me();var deviceId=BF.deviceId;
     if(!deviceId){
-      var nd={id:nid(),customerId:m.id,category:BF.category,model:bfModel(),serialNumber:"—",warrantyInfo:null,modelYear:null,createdAt:new Date().toISOString()};
+      /* Booking for a device that isn't saved yet: if it's the device
+         this browser is running on, the chip-detected year applies
+         (same model match guard as everywhere else); otherwise null. */
+      var _bd=detectThisDevice();
+      var nd={id:nid(),customerId:m.id,category:BF.category,model:bfModel(),serialNumber:"—",warrantyInfo:null,modelYear:(bfModel()===_bd.modelGuess&&_bd.yearGuess)?_bd.yearGuess:null,createdAt:new Date().toISOString()};
       DB.devices.push(nd);deviceId=nd.id;
     }
     var ref="BK-"+(DB.nextBk++);
@@ -4422,7 +4427,7 @@ var SCW={touch:{},displayIdx:0,stream:null,micStream:null,raf:0,typed:"",camFaci
 function isGuestCheck(){return SES.guestCheck===true}
 function startGuestCheck(){
   var det=detectThisDevice();
-  SC={phase:"permissions",ticketId:null,deviceId:null,category:det.category||"iPhone",model:det.modelGuess||"",customModel:"",sameModel:!!det.modelGuess,stepIdx:0,results:{},perms:{camera:"unknown",microphone:"unknown",battery:"unknown",storage:"unknown"},permBusy:false,submitting:false,auto:null,manualNotes:"",hasDamage:false,guest:true,deviceInfo:{serial:"",cycles:"",guestEmail:""},emailState:"idle",emailSent:false};
+  SC={phase:"permissions",ticketId:null,deviceId:null,category:det.category||"iPhone",model:det.modelGuess||"",modelYear:det.yearGuess||null,customModel:"",sameModel:!!det.modelGuess,stepIdx:0,results:{},perms:{camera:"unknown",microphone:"unknown",battery:"unknown",storage:"unknown"},permBusy:false,submitting:false,auto:null,manualNotes:"",hasDamage:false,guest:true,deviceInfo:{serial:"",cycles:"",guestEmail:""},emailState:"idle",emailSent:false};
   SCW={touch:{},displayIdx:0,stream:null,micStream:null,raf:0,typed:"",camFacing:"user",camSides:{front:false,rear:false},chargeMsg:"",chargeTimer:null,motionOn:false};
   SES.guestCheck=true;CUST.view={name:"selfcheck"};render();window.scrollTo(0,0);
 }
@@ -4432,7 +4437,7 @@ function startSelfCheck(ticketId){
   var dev=t&&t.deviceId?devById(t.deviceId):null;
   var det=null;
   if(!t){det=resolveThisDevice();if(det.deviceId)dev=devById(det.deviceId);}
-  SC={phase:"permissions",ticketId:ticketId||null,deviceId:dev?dev.id:null,category:dev?dev.category:(t?t.category:(det&&det.category?det.category:"iPhone")),model:dev?dev.model:(t?t.model:""),
+  SC={phase:"permissions",ticketId:ticketId||null,deviceId:dev?dev.id:null,category:dev?dev.category:(t?t.category:(det&&det.category?det.category:"iPhone")),model:dev?dev.model:(t?t.model:""),modelYear:(det&&det.yearGuess)||(t&&t.modelYear)||null,
     customModel:"",sameModel:true,stepIdx:0,results:{},perms:{camera:"unknown",microphone:"unknown",battery:"unknown",storage:"unknown"},permBusy:false,submitting:false,auto:null,manualNotes:"",hasDamage:false,deviceInfo:{serial:"",cycles:"",guestEmail:""},emailState:"idle",emailSent:false};
   if(dev&&dev.serialNumber&&dev.serialNumber!=="—")SC.deviceInfo.serial=dev.serialNumber;
   if(dev&&dev.chargeCycles)SC.deviceInfo.cycles=String(dev.chargeCycles).replace(/[^\d]/g,"");
@@ -6585,6 +6590,83 @@ function feeExemptBanner(){
    confirmation. A device that isn't registered yet is registered
    automatically with its name and model. */
 var THIS_DEVICE=null;
+/* WebGL chip detection (Mac only — no manual input for model/year):
+   The browser cannot read the serial, the cycle count or the model
+   year from any API — but Chrome exposes the GPU name through
+   WEBGL_debug_renderer_info, and on Apple Silicon the GPU name IS
+   the chip (Apple M1/M2/M3/M4 …). Chip + screen size pins the model
+   and the model year uniquely: an M1 Pro 14-inch only ever shipped
+   in 2021, an M2 Pro 14-inch only in Jan 2023, and so on. Safari
+   doesn't expose the extension, and on iPhone/iPad the renderer is
+   just "Apple GPU", so both fall back to the screen-size guess +
+   the year picker. Anything the chip can't pin returns null —
+   never invented. */
+function getWebGLRenderer(){
+  try{
+    var cv=document.createElement("canvas");
+    var gl=cv.getContext("webgl")||cv.getContext("experimental-webgl");
+    if(!gl)return null;
+    var ext=null;try{ext=gl.getExtension("WEBGL_debug_renderer_info")}catch(e){}
+    if(!ext||!ext.UNMASKED_RENDERER_WEBGL)return null;
+    var v=null;try{v=gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)}catch(e){}
+    if(!v)return null;
+    return String(v);
+  }catch(e){return null}
+}
+function detectMacChipModel(renderer,w,h){
+  if(!renderer)return null;
+  /* The renderer can be "Apple M1 Pro" or the ANGLE form
+     "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Pro, …)" — the
+     regex finds the chip in either. "Apple GPU" (iPhone/iPad) and
+     non-Apple GPUs match nothing and return null. */
+  var m=String(renderer).match(/Apple\s+M(\d+)\s*(Pro|Max|Ultra)?/i);
+  if(!m)return null;
+  var gen=Number(m[1]);
+  var tier=(m[2]||"").toLowerCase();
+  var is14=(w===1512||w===1680),is16=(w===1728);
+  var is13=(w===1470||w===1280||(w===1440&&h!==932));
+  var is15=(w===1440&&h===932);
+  var is24=(w===2240);
+  var big=(w>=1920&&!is24); /* external display: Mac mini / Mac Studio */
+  function mbp(size,year){return {model:"MacBook Pro "+size+"-inch",year:year}}
+  if(is14||is16){
+    var size=is14?"14":"16";
+    if(gen===1&&tier!=="ultra")return mbp(size,2021); /* M1 Pro/Max */
+    if(gen===2&&(tier==="pro"||tier==="max"))return mbp(size,2023); /* Jan 2023 */
+    if(gen===3&&(tier==="pro"||tier==="max"))return mbp(size,2023); /* Nov 2023 */
+    if(gen===4)return mbp(size,2024); /* M4 / M4 Pro / M4 Max */
+    return null;
+  }
+  if(is13){
+    if(gen===1&&!tier)return {model:"MacBook Air 13-inch",year:2020};
+    if(gen===2&&!tier)return {model:"MacBook Air 13-inch",year:2022};
+    if(gen===3&&!tier)return {model:"MacBook Air 13-inch",year:2024};
+    if(gen===4&&!tier)return {model:"MacBook Air 13-inch",year:2025};
+    return null;
+  }
+  if(is15){
+    if(gen===2&&!tier)return {model:"MacBook Air 15-inch",year:2023};
+    if(gen===3&&!tier)return {model:"MacBook Air 15-inch",year:2024};
+    if(gen===4&&!tier)return {model:"MacBook Air 15-inch",year:2025};
+    return null;
+  }
+  if(is24){
+    if(gen===1&&!tier)return {model:"iMac 24-inch",year:2021};
+    if(gen===3&&!tier)return {model:"iMac 24-inch",year:2023};
+    if(gen===4&&!tier)return {model:"iMac 24-inch",year:2024};
+    return null;
+  }
+  if(big){
+    if(gen===1&&!tier)return {model:"Mac mini",year:2020};
+    if(gen===2&&(tier===""||tier==="pro"))return {model:"Mac mini",year:2023};
+    if(gen===4&&(tier===""||tier==="pro"))return {model:"Mac mini",year:2024};
+    if(gen===1&&(tier==="max"||tier==="ultra"))return {model:"Mac Studio",year:2022};
+    if(gen===2&&(tier==="max"||tier==="ultra"))return {model:"Mac Studio",year:2023};
+    if(gen===3&&tier==="ultra")return {model:"Mac Studio",year:2025};
+    return null;
+  }
+  return null;
+}
 function detectThisDevice(){
   if(THIS_DEVICE)return THIS_DEVICE;
   var ua="";try{ua=navigator.userAgent||""}catch(e){}
@@ -6599,7 +6681,7 @@ function detectThisDevice(){
   else if((m=ua.match(/Android ([0-9.]+)/)))os="Android "+m[1];
   else if((m=ua.match(/Windows NT ([0-9.]+)/)))os="Windows "+m[1];
   else if(/Linux/.test(ua))os="Linux";
-  var category=null,family=null,modelGuess=null,confidence="low";
+  var category=null,family=null,modelGuess=null,yearGuess=null,confidence="low";
   var isIPhone=/iPhone/.test(ua);
   var isIPad=/iPad/.test(ua)||(/Macintosh/.test(ua)&&touch>0);
   var isMac=/Macintosh/.test(ua)&&touch===0;
@@ -6627,8 +6709,21 @@ function detectThisDevice(){
     else if(w===1366){family="MacBook";modelGuess=null;}
     else if(w>=1920){family="Mac";modelGuess=null;confidence="low";}
     else {family="MacBook";modelGuess=null;}
+    /* Chip detection (Chrome): the WebGL renderer name is the Apple
+       Silicon chip — chip + screen size pins the exact model and
+       year, so no manual input is needed. Safari doesn't expose it
+       and the chip can't be pinned for every combination, so a null
+       here simply keeps the screen-size guess + the year picker. */
+    var chip=detectMacChipModel(getWebGLRenderer(),w,h);
+    if(chip){
+      modelGuess=chip.model;
+      family=chip.model.replace(/ \d+-inch$/,"");
+      category=(chip.model.indexOf("iMac")===0)?"iMac":(chip.model.indexOf("Mac mini")===0)?"Mac mini":(chip.model.indexOf("Mac Studio")===0)?"Mac Studio":"MacBook";
+      yearGuess=chip.year;
+      confidence="high";
+    }
   }
-  THIS_DEVICE={os:os,category:category,family:family,modelGuess:modelGuess,confidence:confidence,screen:w+"×"+h+" @"+dpr+"x",ram:ram,cores:cores,touch:touch,state:"unknown",deviceId:null,candidate:null,resolved:false};
+  THIS_DEVICE={os:os,category:category,family:family,modelGuess:modelGuess,yearGuess:yearGuess,confidence:confidence,screen:w+"×"+h+" @"+dpr+"x",ram:ram,cores:cores,touch:touch,state:"unknown",deviceId:null,candidate:null,resolved:false};
   return THIS_DEVICE;
 }
 function resolveThisDevice(){
@@ -6649,7 +6744,7 @@ function resolveThisDevice(){
   if(exact){det.deviceId=exact.id;det.state="matched";det.confidence="high";}
   else if(likely){det.deviceId=likely.id;det.state="matched";det.confidence="medium";}
   else if(det.category&&det.modelGuess){
-    var nd={id:nid(),customerId:me().id,category:det.category,model:det.modelGuess,serialNumber:"—",purchaseDate:null,warrantyStatus:null,modelYear:null,chargeCycles:"",autoDetected:true,createdAt:new Date().toISOString()};
+    var nd={id:nid(),customerId:me().id,category:det.category,model:det.modelGuess,serialNumber:"—",purchaseDate:null,warrantyStatus:null,modelYear:det.yearGuess||null,chargeCycles:"",autoDetected:true,createdAt:new Date().toISOString()};
     DB.devices.push(nd);saveAll();
     det.deviceId=nd.id;det.state="registered";det.confidence="medium";
   } else if(det.category&&devs.length===0){
@@ -6658,7 +6753,7 @@ function resolveThisDevice(){
        first device — no empty screen, no manual "add your device" step.
        Best-known name: model guess, else family, else category. */
     var model0=det.modelGuess||det.family||det.category;
-    var nd0={id:nid(),customerId:me().id,category:det.category,model:model0,serialNumber:"—",purchaseDate:null,warrantyStatus:null,modelYear:null,chargeCycles:"",autoDetected:true,createdAt:new Date().toISOString()};
+    var nd0={id:nid(),customerId:me().id,category:det.category,model:model0,serialNumber:"—",purchaseDate:null,warrantyStatus:null,modelYear:det.yearGuess||null,chargeCycles:"",autoDetected:true,createdAt:new Date().toISOString()};
     DB.devices.push(nd0);saveAll();
     det.deviceId=nd0.id;det.state="registered";det.confidence="medium";
   } else if(det.category){
@@ -6667,6 +6762,15 @@ function resolveThisDevice(){
   } else {
     det.state="unknown";
   }
+  /* Chip-detected year (standalone, after the chain above): chip +
+     screen pins the model year, so a matched record gets its year
+     filled in — or corrected when a wrong year was saved before
+     (the chip year is a fact, e.g. an M1 Pro 14-inch can only be
+     2021). No picker, no typing. */
+  if(det.yearGuess&&det.deviceId){
+    var _md=devById(det.deviceId);
+    if(_md&&_md.modelYear!==det.yearGuess){_md.modelYear=det.yearGuess;saveAll();}
+  }
   return det;
 }
 function confirmThisDevice(){
@@ -6674,7 +6778,7 @@ function confirmThisDevice(){
   if(det.candidate){det.deviceId=det.candidate.id;det.state="matched";det.confidence="medium";}
   else if(det.category){
     var model=det.modelGuess||det.family||det.category;
-    var nd={id:nid(),customerId:me().id,category:det.category,model:model,serialNumber:"—",purchaseDate:null,warrantyStatus:null,modelYear:null,chargeCycles:"",autoDetected:true,createdAt:new Date().toISOString()};
+    var nd={id:nid(),customerId:me().id,category:det.category,model:model,serialNumber:"—",purchaseDate:null,warrantyStatus:null,modelYear:det.yearGuess||null,chargeCycles:"",autoDetected:true,createdAt:new Date().toISOString()};
     DB.devices.push(nd);saveAll();
     det.deviceId=nd.id;det.state="registered";det.confidence="medium";
   }
@@ -6722,7 +6826,7 @@ function thisDeviceCard(){
 function startDetectedCheck(mode){
   var det=resolveThisDevice();
   var dev=det.deviceId?devById(det.deviceId):null;
-  SC={phase:mode==="auto"?"autotest":"manual",ticketId:null,deviceId:dev?dev.id:null,category:dev?dev.category:(det.category||"iPhone"),model:dev?dev.model:(det.modelGuess||det.family||""),customModel:"",sameModel:true,stepIdx:0,results:{},perms:{camera:"unknown",microphone:"unknown",battery:"unknown",storage:"unknown"},permBusy:false,submitting:false,auto:{running:false,done:false,checks:AUTO_KEYS.map(autoCheckDef),streams:[]},manualNotes:"",hasDamage:false,fromManual:mode==="manual",fromAuto:false,autoStart:mode==="auto",deviceInfo:{serial:"",cycles:"",guestEmail:""},emailState:"idle",emailSent:false};
+  SC={phase:mode==="auto"?"autotest":"manual",ticketId:null,deviceId:dev?dev.id:null,category:dev?dev.category:(det.category||"iPhone"),model:dev?dev.model:(det.modelGuess||det.family||""),modelYear:det.yearGuess||null,customModel:"",sameModel:true,stepIdx:0,results:{},perms:{camera:"unknown",microphone:"unknown",battery:"unknown",storage:"unknown"},permBusy:false,submitting:false,auto:{running:false,done:false,checks:AUTO_KEYS.map(autoCheckDef),streams:[]},manualNotes:"",hasDamage:false,fromManual:mode==="manual",fromAuto:false,autoStart:mode==="auto",deviceInfo:{serial:"",cycles:"",guestEmail:""},emailState:"idle",emailSent:false};
   if(dev&&dev.serialNumber&&dev.serialNumber!=="—")SC.deviceInfo.serial=dev.serialNumber;
   if(dev&&dev.chargeCycles)SC.deviceInfo.cycles=String(dev.chargeCycles).replace(/[^\d]/g,"");
   SCW={touch:{},displayIdx:0,stream:null,micStream:null,raf:0,typed:"",camFacing:"user",camSides:{front:false,rear:false},chargeMsg:"",chargeTimer:null,motionOn:false};
