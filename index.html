@@ -363,6 +363,9 @@ var AR = {
   "Serial numbers": "الأرقام التسلسلية",
   "Hide serial numbers by default": "إخفاء الأرقام التسلسلية افتراضيًا",
   "Changing…": "جارٍ التغيير…",
+  "Search for your model…": "ابحث عن موديلك…",
+  "No matching model": "مفيش موديل مطابق لبحثك — جرّب كلمة تانية، أو اكتب الموديل بنفسك من تحت.",
+  "Type the model yourself": "اكتب الموديل بنفسك",
   "Confirm New Password": "تأكيد كلمة المرور الجديدة",
   "Reset Password": "إعادة تعيين كلمة المرور",
   "Resetting…": "جارٍ إعادة التعيين…",
@@ -1712,13 +1715,13 @@ var BRANCH="Dokki — 73 Zahraa Street";
 var PAYMENT_METHODS=["InstaPay","Visa","Apple Pay","Vodafone Cash"];
 var CATEGORIES=["MacBook","iPhone","iPad","iMac","Mac mini","Apple Watch","Other Apple Devices"];
 var MODELS={
-"MacBook":["MacBook Pro 16-inch","MacBook Pro 14-inch","MacBook Air 15-inch","MacBook Air 13-inch","MacBook Pro 13-inch","MacBook 12-inch"],
+"MacBook":["MacBook Pro 16-inch","MacBook Pro 14-inch","MacBook Air 15-inch","MacBook Air 13-inch","MacBook Pro 13-inch","MacBook 12-inch","MacBook Pro 15-inch","MacBook Air 11-inch"],
 "iPhone":["iPhone 17 Pro Max","iPhone 17 Pro","iPhone 17","iPhone Air","iPhone 16 Pro Max","iPhone 16 Pro","iPhone 16 Plus","iPhone 16","iPhone 16e","iPhone 15 Pro Max","iPhone 15 Pro","iPhone 15 Plus","iPhone 15","iPhone 14 Pro Max","iPhone 14 Pro","iPhone 14 Plus","iPhone 14","iPhone 13 Pro Max","iPhone 13 Pro","iPhone 13","iPhone 13 mini","iPhone 12 Pro Max","iPhone 12 Pro","iPhone 12","iPhone 12 mini","iPhone 11 Pro Max","iPhone 11 Pro","iPhone 11","iPhone XS Max","iPhone XS","iPhone XR","iPhone X","iPhone 8 Plus","iPhone 8","iPhone 7 Plus","iPhone 7","iPhone 6s Plus","iPhone 6s","iPhone SE (3rd generation)","iPhone SE (2nd generation)","iPhone SE (1st generation)"],
-"iPad":["iPad Pro 13-inch","iPad Pro 11-inch","iPad Air 13-inch","iPad Air 11-inch","iPad (10th generation)","iPad mini"],
-"iMac":["iMac 24-inch","iMac 27-inch","iMac Pro"],
-"Mac mini":["Mac mini (M4)","Mac mini (M2)","Mac mini (M1)"],
-"Apple Watch":["Apple Watch Series 10","Apple Watch Series 9","Apple Watch Ultra 2","Apple Watch SE"],
-"Other Apple Devices":["AirPods","Apple TV","HomePod","Other"]};
+"iPad":["iPad Pro 13-inch","iPad Pro 11-inch","iPad Pro 12.9-inch","iPad Air 13-inch","iPad Air 11-inch","iPad Air (5th generation)","iPad Air (4th generation)","iPad (10th generation)","iPad (9th generation)","iPad (8th generation)","iPad mini (6th generation)","iPad mini"],
+"iMac":["iMac 24-inch","iMac 27-inch","iMac 21.5-inch","iMac Pro"],
+"Mac mini":["Mac mini (M4)","Mac mini (M4 Pro)","Mac mini (M2)","Mac mini (M2 Pro)","Mac mini (M1)","Mac mini (2018)"],
+"Apple Watch":["Apple Watch Series 10","Apple Watch Series 9","Apple Watch Series 8","Apple Watch Series 7","Apple Watch Series 6","Apple Watch SE (2nd generation)","Apple Watch SE","Apple Watch Ultra 2","Apple Watch Ultra"],
+"Other Apple Devices":["AirPods","AirPods Pro","AirPods Max","Apple TV","HomePod","HomePod mini","Other"]};
 var SPECIFIC_ITEMS={
   "iPhone":["Battery","Screen","Camera","Speakers","Earpiece","Microphone","Face ID","Flash","Charging","Wi-Fi","Liquid Damage Assessment","Other"],
   "MacBook":["Battery","Screen","Keyboard","Trackpad","Charging","Logic Board","Camera","Speakers","Wi-Fi","Liquid Damage Assessment","Other"],
@@ -3320,7 +3323,7 @@ function deviceFormHtml(){
     +Field(T("Device category"),'<select aria-label="'+esc(T("Device category"))+'" class="inp" onchange="DF.category=this.value;DF.model=\'\';DF.customModel=\'\';render()">'+CATEGORIES.map(function(c){return '<option value="'+c+'"'+(DF.category===c?" selected":"")+'>'+T(c)+'</option>'}).join("")+'</select>')
     +'<label class="flex items-center gap-2 text-sm text-dim2" style="gap:.625rem;cursor:pointer"><input type="checkbox" '+(DF.sameModel?"checked":"")+' onchange="DF.sameModel=this.checked;render()" class="tgl" />'+T("My device is a listed model")+'</label>';
   if(DF.sameModel){
-    h+=Field(T("Model"),'<select aria-label="'+esc(T("Model"))+'" class="inp" onchange="DF.model=this.value"><option value="">'+esc(T("Select a model"))+'</option>'+models.map(function(mo){return '<option value="'+esc(mo)+'"'+(DF.model===mo?" selected":"")+'>'+esc(mo)+'</option>'}).join("")+'</select>');
+    h+=Field(T("Model"),'<div class="model-picker flex flex-col gap-2">'+'<input aria-label="'+esc(T("Search for your model…"))+'" class="inp" placeholder="'+esc(T("Search for your model…"))+'" oninput="filterModels(this)" onkeydown="if(event.key===\'Enter\')event.preventDefault()" />'+models.map(function(mo){var sel=DF.model===mo;return '<button type="button" aria-pressed="'+sel+'" data-model="'+esc(mo)+'" onclick="DF.model=\\\''+esc(mo)+'\\\';render()" class="flex w-full items-center justify-between rounded-xl border text-start transition model-opt" style="padding:.75rem 1rem;font-size:14px;border-color:'+(sel?"var(--color-brand)":"var(--color-line)")+';background:'+(sel?"color-mix(in srgb,var(--color-brand) 8%,transparent)":"var(--color-ink2)")+';color:var(--color-fog)">'+esc(mo)+(sel?'<span class="text-brand" style="display:flex">'+ic("check","")+'</span>':"")+'</button>';}).join("")+'<p class="model-empty text-xs text-mute" style="display:none;margin-top:.25rem">'+T("No matching model")+'</p>'+'<button type="button" onclick="DF.sameModel=false;render()" class="model-empty text-sm font-medium text-brand2" style="display:none;text-align:start;padding:.25rem 0">'+T("Type the model yourself")+'</button>'+'</div>');
   } else {
     h+=Field(T("Model"),'<input aria-label="'+esc(T("Model"))+'" class="inp" placeholder="'+esc(T("Type your exact model"))+'" value="'+attr(DF.customModel)+'" oninput="DF.customModel=this.value" />');
   }
@@ -3753,10 +3756,10 @@ function bookingStepBody(){
       var h='<div class="flex flex-col gap-3">'
         +'<label class="flex items-center gap-2 text-sm text-dim2" style="gap:.625rem;cursor:pointer"><input type="checkbox" '+(BF.sameModel?"checked":"")+' onchange="BF.sameModel=this.checked;render()" class="tgl" />'+T("My device is a listed model")+'</label>';
       if(BF.sameModel){
-        h+='<div class="flex flex-col gap-2">'+models.map(function(mo){
+        h+='<div class="model-picker flex flex-col gap-2">'+'<input aria-label="'+esc(T("Search for your model…"))+'" class="inp" placeholder="'+esc(T("Search for your model…"))+'" oninput="filterModels(this)" onkeydown="if(event.key===\'Enter\')event.preventDefault()" />'+models.map(function(mo){
           var sel=BF.model===mo;
-          return '<button type="button" aria-pressed="'+sel+'" onclick="BF.model=\''+esc(mo)+'\';render()" class="flex w-full items-center justify-between rounded-xl border text-start transition" style="padding:.75rem 1rem;font-size:14px;border-color:'+(sel?"var(--color-brand)":"var(--color-line)")+';background:'+(sel?"color-mix(in srgb,var(--color-brand) 8%,transparent)":"var(--color-ink2)")+';color:var(--color-fog)">'+esc(mo)+(sel?'<span class="text-brand" style="display:flex">'+ic("check","")+'</span>':"")+'</button>';
-        }).join("")+'</div>';
+          return '<button type="button" aria-pressed="'+sel+'" data-model="'+esc(mo)+'" onclick="BF.model=\''+esc(mo)+'\';render()" class="flex w-full items-center justify-between rounded-xl border text-start transition model-opt" style="padding:.75rem 1rem;font-size:14px;border-color:'+(sel?"var(--color-brand)":"var(--color-line)")+';background:'+(sel?"color-mix(in srgb,var(--color-brand) 8%,transparent)":"var(--color-ink2)")+';color:var(--color-fog)">'+esc(mo)+(sel?'<span class="text-brand" style="display:flex">'+ic("check","")+'</span>':"")+'</button>';
+        }).join("")+'<p class="model-empty text-xs text-mute" style="display:none;margin-top:.25rem">'+T("No matching model")+'</p>'+'<button type="button" onclick="BF.sameModel=false;render()" class="model-empty text-sm font-medium text-brand2" style="display:none;text-align:start;padding:.25rem 0">'+T("Type the model yourself")+'</button>'+'</div>';
       } else {
         h+=Field(T("Model"),'<input aria-label="'+esc(T("Model"))+'" class="inp" placeholder="'+esc(T("Type your exact model"))+'" value="'+attr(BF.customModel)+'" oninput="BF.customModel=this.value;bfRefreshNav()" />');
       }
@@ -4203,6 +4206,37 @@ function msgIsArabic(text){return /[\u0600-\u06FF]/.test(text||"")}
    State lives in AS.booking; every user message is parsed against it
    (assistantAsk intercepts booking messages before any Gemini call,
    and simulateReply delegates here too as a second layer). */
+/* ---- Model search: type to filter the model list ----
+   Every model picker shows a search box above the list; typing filters
+   the buttons live (no re-render, so the input keeps focus). Arabic
+   digits (١٦) and common Arabic words (ايفون / برو / ماكس / اير / ميني)
+   match the English model names. */
+function normModelQuery(s){
+  var t=(s||"").toString().toLowerCase()
+    .replace(/[٠-٩]/g,function(c){return "٠١٢٣٤٥٦٧٨٩".indexOf(c)})
+    .replace(/[أإآ]/g,"ا").replace(/ة/g,"ه").replace(/ى/g,"ي")
+    .replace(/ايفون/g,"iphone").replace(/برو/g,"pro").replace(/ماكس/g,"max")
+    .replace(/ميني/g,"mini").replace(/اير/g,"air").replace(/ماك بوك/g,"macbook")
+    .replace(/ماكبوك/g,"macbook").replace(/ايباد/g,"ipad").replace(/ساعه/g,"watch")
+    .replace(/ساعة/g,"watch").replace(/الترا/g,"ultra")
+    .replace(/\s+/g," ").trim();
+  return t;
+}
+function filterModels(input){
+  var q=normModelQuery(input.value);
+  var list=input.closest(".model-picker");
+  if(!list)return;
+  var btns=list.querySelectorAll(".model-opt");
+  var shown=0;
+  btns.forEach(function(b){
+    var name=normModelQuery(b.getAttribute("data-model")||b.textContent);
+    var ok=!q||name.indexOf(q)>-1;
+    b.style.display=ok?"":"none";
+    if(ok)shown++;
+  });
+  var empty=list.querySelectorAll(".model-empty");
+  empty.forEach(function(el){el.style.display=shown===0?"":"none"});
+}
 function parseBookingDay(q){
   var today=new Date();today.setHours(0,0,0,0);
   function shiftClosed(d){var n=0;while(isClosedDay(dISO(d))&&n<10){d.setDate(d.getDate()+1);n++}return d}
@@ -4773,10 +4807,10 @@ function scDevice(){
     var models=MODELS[SC.category]||[];
     h+='<label class="flex items-center gap-2 text-sm text-dim2" style="gap:.625rem;cursor:pointer"><input type="checkbox" '+(SC.sameModel?"checked":"")+' onchange="SC.sameModel=this.checked;render()" class="tgl" />'+T("My device is a listed model")+'</label>';
     if(SC.sameModel){
-      h+='<div class="flex flex-col gap-2">'+models.map(function(mo){
+      h+='<div class="model-picker flex flex-col gap-2">'+'<input aria-label="'+esc(T("Search for your model…"))+'" class="inp" placeholder="'+esc(T("Search for your model…"))+'" oninput="filterModels(this)" onkeydown="if(event.key===\'Enter\')event.preventDefault()" />'+models.map(function(mo){
         var sel=SC.model===mo;
-        return '<button type="button" aria-pressed="'+sel+'" onclick="SC.model=\''+esc(mo)+'\';render()" class="flex w-full items-center justify-between rounded-xl border text-start transition" style="padding:.75rem 1rem;font-size:14px;border-color:'+(sel?"var(--color-brand)":"var(--color-line)")+';background:'+(sel?"color-mix(in srgb,var(--color-brand) 8%,transparent)":"var(--color-ink2)")+';color:var(--color-fog)">'+esc(mo)+(sel?'<span class="text-brand" style="display:flex">'+ic("check","")+'</span>':"")+'</button>';
-      }).join("")+'</div>';
+        return '<button type="button" aria-pressed="'+sel+'" data-model="'+esc(mo)+'" onclick="SC.model=\''+esc(mo)+'\';render()" class="flex w-full items-center justify-between rounded-xl border text-start transition model-opt" style="padding:.75rem 1rem;font-size:14px;border-color:'+(sel?"var(--color-brand)":"var(--color-line)")+';background:'+(sel?"color-mix(in srgb,var(--color-brand) 8%,transparent)":"var(--color-ink2)")+';color:var(--color-fog)">'+esc(mo)+(sel?'<span class="text-brand" style="display:flex">'+ic("check","")+'</span>':"")+'</button>';
+        }).join("")+'<p class="model-empty text-xs text-mute" style="display:none;margin-top:.25rem">'+T("No matching model")+'</p>'+'<button type="button" onclick="SC.sameModel=false;render()" class="model-empty text-sm font-medium text-brand2" style="display:none;text-align:start;padding:.25rem 0">'+T("Type the model yourself")+'</button>'+'</div>';
     } else {
       h+=Field(T("Model"),'<input aria-label="'+esc(T("Model"))+'" class="inp" placeholder="'+esc(T("Type your exact model"))+'" value="'+attr(SC.customModel)+'" oninput="SC.customModel=this.value" />');
     }
@@ -7126,7 +7160,6 @@ function thisDeviceCard(){
       +(det.state==="registered"?Badge(T("Registered automatically"),"brand"):"")+'</div>'
       +'<p class="text-xs text-dim2" style="margin-top:.5rem">'+(det.state==="registered"?T("We registered this device automatically — it is now in your devices."):T("Detected automatically — no need to pick it by hand."))+'</p>'
       +'<div class="flex gap-2" style="margin-top:.75rem">'
-      +GhostBtn(T("Open device"),{cls:"flex-1",onclick:"custGo({name:'device',deviceId:"+dev.id+"})"})
       +PrimaryBtn(T("Automatic test"),{cls:"flex-1",onclick:"startAutoCheck()"})
       +GhostBtn(T("Manual test"),{cls:"flex-1",onclick:"startManualCheck()"})+'</div></section>';
   }
